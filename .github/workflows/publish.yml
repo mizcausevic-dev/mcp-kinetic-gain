@@ -335,5 +335,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/cyclonedx.json --clobber
           else
-            gh release create "$TAG" release/cyclonedx.json --title "$TAG" --notes "See CHANGELOG.md. Workspace dependency SBOM attached (CycloneDX)."
+            gh release create "$TAG" release/cyclonedx.json --verify-tag --title "$TAG" --notes "See CHANGELOG.md. Workspace dependency SBOM attached (CycloneDX)."
           fi

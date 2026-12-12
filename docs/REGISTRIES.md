@@ -30,7 +30,7 @@ The previous 2026-07-12 handoff recorded an mcp.so submission, [Cline marketplac
 
 ## Future release sequence
 
-1. Merge a reviewed, version-aligned change after CI, actionlint, and CodeQL pass. Confirm the npm Trusted Publisher points to this repository, `.github/workflows/publish.yml` and environment `release`. The `publish` and `release` jobs run in that GitHub environment, which admits only `v*` tags.
+1. Merge a reviewed, version-aligned change after CI, actionlint, and CodeQL pass. Confirm the npm Trusted Publisher points to this repository and `.github/workflows/publish.yml`. As of 2026-12-12 it names no environment, so npm does not yet enforce `release`; adding `release` there on npmjs.com is an open owner step. The `publish` and `release` jobs run in that GitHub environment, which admits only `v*` tags.
 2. Create a new version tag on the reviewed main commit. The tag workflow audits, tests, builds, publishes with OIDC provenance, verifies the exact public npm version record, and attaches a workspace dependency SBOM to the GitHub Release.
 3. Independently inspect the public npm tarball and provenance, then smoke-test an exact-version install. `verify-public` requires the provenance statement to name this repository, `.github/workflows/publish.yml`, the release tag and its commit, with the verified tarball as subject.
    Rerun rules (release materials are kept for 30 days, GitHub's re-run window):
