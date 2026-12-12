@@ -185,6 +185,29 @@ Running `mcp-kinetic-gain` with **no arguments** still launches the stdio MCP se
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    client["MCP client<br/>(Claude Desktop, Cursor, any MCP client)"]
+    server["server.ts<br/>ListTools returns toolDescriptors<br/>CallTool dispatches by tool name"]
+    client -- "JSON-RPC over stdio" --> server
+    server --> registry
+
+    subgraph registry["tools.ts: 75 tool descriptors"]
+        direction TB
+        spec["Suite spec tools: 47<br/>AEO Protocol 4, Prompt Provenance 3, Agent Cards 4,<br/>AI Evidence Format 3, MCP Tool Cards 4, AI Tutor Cards 6,<br/>Student AI Disclosure 5, Classroom AI AUP 5,<br/>Clinical AI Disclosure 4, AI Incident Card 5,<br/>AI Procurement Decision Card 4"]
+        preview["Implementation preview: 16<br/>Decision Intelligence 3, Incident remediation 2,<br/>Hash attestation 3, Audit-stream events (offline) 3,<br/>Live audit-stream 3, Cross-spec operations 2"]
+        defense["DefenseTech 6-pack: 8"]
+        claims["AI Claims Decision Card: 4"]
+    end
+
+    registry --> handlers["handlers/<br/>one module per spec, plus cross-spec and live tools"]
+    handlers --> schemas["schemas.ts<br/>Zod schemas for the 12 specs"]
+    handlers --> common["common.ts<br/>guarded fetch (SSRF checks, size caps)<br/>and canonical hashes"]
+    handlers -. "optional, 3 live tools only" .-> live["audit-stream-py service<br/>AUDIT_STREAM_URL: HTTPS (HTTP only on loopback)<br/>AUDIT_STREAM_TOKEN: bearer token"]
+```
+
+Counts come from the `toolDescriptors` array in `src/tools.ts`, grouped by its section comments; `tests/tool-count.test.ts` locks the total to that array. The live audit-stream path is off unless both `AUDIT_STREAM_URL` and `AUDIT_STREAM_TOKEN` are set; the offline audit tools never touch the network.
+
 ```
 src/
 ├── server.ts              # MCP entrypoint and handler dispatch
