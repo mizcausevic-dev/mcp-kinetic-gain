@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## [0.11.0] - 2026-12-12
+
+- Migration from 0.10.0: correct AI Tutor Cards that declare an under-13 audience with `coppa_compliant=false` or a minimum age above the maximum age; pass canonical HTTPS hostname origins (no credentials, path, query, fragment or IP literal) to `aeo_well_known_url` and `tutor_card_well_known_url`; use kebab-case `tutor_id` values. Do not match on validation error text, which now comes from Zod 4.
+- **Breaking input change:** `tutor_card_validate`, `tutor_card_fetch`, `tutor_card_inspect`, `tutor_card_subject_check` and CLI validation of Tutor Cards now reject an under-13 audience with `coppa_compliant=false` and a reversed age range. In 0.10.0, `tutor_card_validate` returned `valid: true` for the COPPA case with a failing `coppa_check`. `tutor_card_coppa_check` still parses the disclosure without these rules and returns the `coppa_violation` structured error, now worded as needing correction and independent review before procurement.
+- **Breaking input change:** `aeo_well_known_url` rejects origins that are not HTTPS hostnames or that carry credentials, a path, a query, a fragment or an IP literal. `tutor_card_well_known_url` also rejects a port, `localhost`, `.local` hosts and a `tutor_id` that is not kebab-case. `aeo_fetch`, `aeo_inspect` and `aeo_get_claim` keep the 0.10.0 URL construction; the guarded fetch still enforces the network destination boundary.
+- Move the runtime `zod` dependency from `^3.23.0` to `^4.6.7` and use the two-argument `z.record` form in the bundled schemas. Refresh the lockfile for vulnerable MCP SDK transitive packages (in #56), then update `@hono/node-server` 2.1.5 to 2.1.11, `hono` 4.13.11 to 4.13.26 and `cross-spawn` 7.0.6 to 7.1.2 so `npm audit --audit-level=high` passes again. The lockfile is not part of the npm tarball; installs resolve these within the MCP SDK's declared ranges.
+- Shorten the MCP Registry description in `server.json` to fit the Registry's 100-character limit and add a test that keeps it there.
+- Docs: add a Mermaid architecture diagram to the README showing the stdio transport, the 75 tool descriptors by family as counted in `src/tools.ts`, the schema and guarded-fetch layers, and the optional token-authenticated live audit-stream path.
+
 ## [0.10.0]
 
 - Migration from 0.9.3: replace `occurred_at` with `discovered_at` when calling `defensetech_check_dfars_72h_clock`; configure both `AUDIT_STREAM_URL` and `AUDIT_STREAM_TOKEN` for live audit tools; stop passing unsupported `since_id` to `audit_events_query` and use one filter at a time. No change to the offline audit tools.
