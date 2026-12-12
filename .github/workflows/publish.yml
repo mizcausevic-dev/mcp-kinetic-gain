@@ -17,6 +17,12 @@ concurrency:
   group: npm-release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # One exact Node.js release for every job, so verify and rebuild pack with
+  # the same Node and bundled npm. 20.20.2 is the newest 20.x listed in
+  # https://nodejs.org/dist/index.json (checked 2026-12-12). Change it here only.
+  NODE_VERSION: '20.20.2'
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -39,10 +45,10 @@ jobs:
             exit 1
           fi
 
-      - name: Set up Node.js 20
+      - name: Set up the pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
           registry-url: 'https://registry.npmjs.org/'
 
       - name: Verify tag, package, and Registry manifest versions
@@ -81,6 +87,12 @@ jobs:
           npm sbom --sbom-format cyclonedx --sbom-type library > sbom/cyclonedx.json
           node -e 'const s=require("./sbom/cyclonedx.json"); if(s.bomFormat!=="CycloneDX" || !Array.isArray(s.components)) process.exit(1); console.log("SBOM components:",s.components.length)'
 
+      - name: Report the Node.js and npm versions used to pack
+        run: |
+          node --version
+          npm --version
+          test "$(node --version)" = "v${NODE_VERSION}"
+
       - name: Pack and inventory the exact release tarball
         run: |
           mkdir -p release
@@ -104,10 +116,14 @@ jobs:
     # tests, audits or install scripts, so code that runs during verify
     # (lifecycle scripts, the test suite) cannot change what this job packs.
     # publish requires both tarball sha256 values to be equal. Read-only: no
-    # environment, no id-token. It uploads only the checksum.
+    # environment, no id-token. It passes only the sha256 and tarball name, as
+    # job outputs; it uploads no artifact.
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      sha256: ${{ steps.rebuild-hash.outputs.sha256 }}
+      tarball: ${{ steps.rebuild-hash.outputs.tarball }}
     steps:
       - name: Check out the tagged commit without persisting credentials
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -115,12 +131,12 @@ jobs:
           persist-credentials: false
 
       - name: Require the checkout to be the tag commit
-        run: test "$(git rev-parse HEAD)" = "$(git rev-parse "${GITHUB_REF}^{commit}")"
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
-      - name: Set up Node.js 20
+      - name: Set up the pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Install dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
@@ -128,19 +144,32 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Report the Node.js and npm versions used to pack
+        run: |
+          node --version
+          npm --version
+          test "$(node --version)" = "v${NODE_VERSION}"
+
       - name: Pack and checksum the rebuilt tarball
+        id: rebuild-hash
         run: |
           mkdir -p rebuild
           npm pack --ignore-scripts --pack-destination rebuild
-          (cd rebuild && sha256sum --text ./*.tgz > rebuild.sha256 && cat rebuild.sha256)
-
-      - name: Upload the rebuild checksum
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        with:
-          name: rebuild-sha256
-          path: rebuild/rebuild.sha256
-          if-no-files-found: error
-          retention-days: 30
+          shopt -s nullglob
+          packed=(rebuild/*.tgz)
+          if [ "${#packed[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one rebuilt tarball, found ${#packed[@]}."
+            exit 1
+          fi
+          tarball=$(basename "${packed[0]}")
+          sha256=$(sha256sum "${packed[0]}" | cut -d' ' -f1)
+          if ! [[ "$sha256" =~ ^[0-9a-f]{64}$ && "$tarball" =~ ^mcp-kinetic-gain-[0-9A-Za-z.+-]+\.tgz$ ]]; then
+            echo "::error::Rebuilt tarball name or sha256 has an unexpected format."
+            exit 1
+          fi
+          echo "Rebuilt ${tarball}: sha256 ${sha256}"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+          echo "tarball=${tarball}" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: [verify, rebuild]
@@ -152,10 +181,10 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Set up Node.js 20
+      - name: Set up the pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
           registry-url: 'https://registry.npmjs.org/'
 
       - name: Download verified release materials
@@ -170,30 +199,27 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           test -f "release/mcp-kinetic-gain-${version}.tgz"
 
-      - name: Download the independent rebuild checksum
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
-        with:
-          name: rebuild-sha256
-          path: rebuild/
-
       - name: Require the verified and rebuilt tarballs to be identical
+        env:
+          # Read through env, never interpolated into the script.
+          REBUILD_SHA256: ${{ needs.rebuild.outputs.sha256 }}
+          REBUILD_TARBALL: ${{ needs.rebuild.outputs.tarball }}
         run: |
           # Runs before the npm state check, so a mismatch can neither publish
           # nor take the already-published skip path.
           version="${GITHUB_REF_NAME#v}"
-          expected="./mcp-kinetic-gain-${version}.tgz"
-          verified=$(cd release && sha256sum "$expected" | cut -d' ' -f1)
-          if [ "$(wc -l < rebuild/rebuild.sha256)" != "1" ]; then
-            echo "::error::rebuild.sha256 must contain exactly one line."
+          expected="mcp-kinetic-gain-${version}.tgz"
+          if ! [[ "$REBUILD_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::rebuild job output sha256 is missing or not 64 lowercase hex characters (length ${#REBUILD_SHA256}). Not publishing."
             exit 1
           fi
-          read -r rebuilt rebuilt_name < rebuild/rebuild.sha256
-          if [ "$rebuilt_name" != "$expected" ]; then
-            echo "::error::Rebuild packed ${rebuilt_name}, expected ${expected}. Not publishing."
+          if [ "$REBUILD_TARBALL" != "$expected" ]; then
+            echo "::error::rebuild job output tarball is not ${expected}. Not publishing."
             exit 1
           fi
-          if ! printf '%s' "$rebuilt" | grep -Eq '^[0-9a-f]{64}$' || [ "$verified" != "$rebuilt" ]; then
-            echo "::error::Verified tarball sha256 ${verified} does not match independent rebuild sha256 ${rebuilt}. Not publishing."
+          verified=$(cd release && sha256sum "./${expected}" | cut -d' ' -f1)
+          if ! [[ "$verified" =~ ^[0-9a-f]{64}$ ]] || [ "$verified" != "$REBUILD_SHA256" ]; then
+            echo "::error::Verified tarball sha256 ${verified} does not match independent rebuild sha256 ${REBUILD_SHA256}. Not publishing."
             exit 1
           fi
           echo "Verified and rebuilt tarballs match: sha256 ${verified}"
@@ -252,10 +278,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Set up Node.js 20
+      - name: Set up the pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Download verified release materials
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
