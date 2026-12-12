@@ -1,5 +1,16 @@
 # Distribution and release state
 
+## Observed on 2026-12-12 UTC
+
+| Surface | Observed state | Evidence |
+| --- | --- | --- |
+| GitHub `v0.11.0` tag | annotated tag `70d5b5d23c95e4cfa661bde2acaf7b7d028e11b2`, commit `64aa25a276db3a161b8380edf469d217eb981466` | Fresh `git ls-remote` read; commit is the merge of [PR #64](https://github.com/mizcausevic-dev/mcp-kinetic-gain/pull/64) |
+| npm `latest` | `0.11.0` | `npm view mcp-kinetic-gain dist-tags --prefer-online --json` returned `{"latest": "0.11.0"}`; the exact `0.11.0` record reports SLSA provenance (`https://slsa.dev/provenance/v1`) and `dist.integrity` equal to the sha512 of the tarball that passed the workflow's verify job |
+| Official MCP Registry `latest` | `0.11.0` | [Publish workflow](https://github.com/mizcausevic-dev/mcp-kinetic-gain/actions/runs/49026998390) dispatched from `main` succeeded; exact-name `/v0.1/servers/io.github.mizcausevic-dev%2Fmcp-kinetic-gain/versions/latest` returned HTTP 200 with server and package version `0.11.0`, status `active`, `isLatest: true`, published `2026-12-12T21:13:50Z` |
+| GitHub Release | [v0.11.0](https://github.com/mizcausevic-dev/mcp-kinetic-gain/releases/tag/v0.11.0) with `cyclonedx.json` | Asset SHA-256 `8f9fa190824206b164e6e3e7bc00c0551a1ff96be4cbda01c52abb2140f4c127` matches `sbom.sha256` in the tag run's `release-materials` artifact |
+
+The [`v0.11.0` tag workflow](https://github.com/mizcausevic-dev/mcp-kinetic-gain/actions/runs/49026682949) passed its verify job and published with OIDC provenance, then failed its post-publish check: twelve requests for the exact npm version record between 21:11:13 and 21:12:10 UTC all returned 404, so the GitHub Release job was skipped. A later read returned the record. The GitHub Release was created by hand from the run's SBOM at 21:13:34 UTC. The publish workflow now polls for up to 10 minutes with backoff in a separate `verify-public` job, so a slow propagation window can be retried with "Re-run failed jobs" without re-running `npm publish`.
+
 ## Observed on 2026-09-30 UTC
 
 | Surface | Observed state | Evidence |
@@ -21,8 +32,8 @@ The previous 2026-07-12 handoff recorded an mcp.so submission, [Cline marketplac
 
 1. Merge a reviewed, version-aligned change after CI, actionlint, and CodeQL pass. Confirm the npm Trusted Publisher points to this repository and `.github/workflows/publish.yml`.
 2. Create a new version tag on the reviewed main commit. The tag workflow audits, tests, builds, publishes with OIDC provenance, verifies the exact public npm version record, and attaches a workspace dependency SBOM to the GitHub Release.
-3. Independently inspect the public npm tarball and provenance, then smoke-test an exact-version install. If publication succeeded but a later workflow step fails, do not rerun `npm publish` for that same version; verify and complete the missing evidence separately.
-4. Manually run `.github/workflows/registry-publish.yml` after npm is live. It verifies the pinned publisher binary and exact package and Registry identities.
+3. Independently inspect the public npm tarball and provenance, then smoke-test an exact-version install. If publication succeeded but `verify-public` timed out, use "Re-run failed jobs" on that run: it re-runs only the read-only verification and, once that passes, the GitHub Release job. Do not rerun `npm publish` for that same version.
+4. Manually run `.github/workflows/registry-publish.yml` from `main` or the release tag after npm is live. Any other ref fails before checkout. It verifies the pinned publisher binary and exact package and Registry identities.
 5. Verify the exact public Registry record and maintain a correction/rollback path.
 
 If a released version is defective, publish a corrected version and deprecate the defective npm version. Do not rewrite an existing release tag. See [the release review](RELEASE_REVIEW_2026-09-29.md) for local evidence and remaining gates.

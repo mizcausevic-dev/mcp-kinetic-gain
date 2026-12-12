@@ -1,8 +1,9 @@
 name: Publish to npm
 
 # A tag is eligible only when its commit is already on main. Verification runs
-# without write permissions. OIDC publication and GitHub Release writes happen
-# in separate jobs after the exact tarball has been tested and checksummed.
+# without write permissions. OIDC publication, public-record verification and
+# GitHub Release writes happen in separate jobs after the exact tarball has been
+# tested and checksummed.
 on:
   push:
     tags:
@@ -128,24 +129,79 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           npm publish "./release/mcp-kinetic-gain-${version}.tgz" --provenance --access public --ignore-scripts
 
-      - name: Verify the public npm package and provenance
+  verify-public:
+    # Separate from publish so a slow npm propagation window can be retried with
+    # "Re-run failed jobs" without re-running npm publish (the version is
+    # immutable once published). Read-only: no id-token, no write scopes.
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Set up Node.js 20
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: '20'
+
+      - name: Download verified release materials
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: release-materials
+          path: release/
+
+      - name: Check artifact integrity
         run: |
+          (cd release && sha256sum --check --strict package.sha256)
+          version="${GITHUB_REF_NAME#v}"
+          test -f "release/mcp-kinetic-gain-${version}.tgz"
+
+      - name: Verify the public npm package and provenance
+        timeout-minutes: 15
+        run: |
+          # npm can take minutes to serve a new version record after publish
+          # (v0.11.0 outlasted the previous 12 x 5 s window). Poll with
+          # backoff for up to 10 minutes. Success still requires the exact
+          # version record, the sha512 integrity of the tarball that passed the
+          # verify job, and a provenance attestation. A record that exists but
+          # names a different package, version or tarball fails immediately.
           expected="${GITHUB_REF_NAME#v}"
-          for attempt in {1..12}; do
-            if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' \
-              "https://registry.npmjs.org/mcp-kinetic-gain/${expected}?check=${attempt}" \
-              -o published-package.json && \
-              EXPECTED="$expected" node -e 'const fs=require("fs"),crypto=require("crypto"),d=require("./published-package.json"),v=process.env.EXPECTED,b=fs.readFileSync(`release/mcp-kinetic-gain-${v}.tgz`),integrity="sha512-"+crypto.createHash("sha512").update(b).digest("base64"); process.exit(d.name==="mcp-kinetic-gain" && d.version===v && d.dist?.integrity===integrity && Boolean(d.dist?.attestations?.provenance) ? 0 : 1)'; then
-              echo "npm published=mcp-kinetic-gain@${expected} with matching tarball integrity and provenance"
+          deadline=$((SECONDS + 600))
+          delay=5
+          attempt=0
+          while :; do
+            attempt=$((attempt + 1))
+            status=$(curl -sS --max-time 15 -H 'Cache-Control: no-cache' \
+              -o published-package.json -w '%{http_code}' \
+              "https://registry.npmjs.org/mcp-kinetic-gain/${expected}?check=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${attempt}") || status="curl-error"
+            result=1
+            if [ "$status" = "200" ]; then
+              EXPECTED="$expected" node -e 'const fs=require("fs"),crypto=require("crypto"),d=JSON.parse(fs.readFileSync("published-package.json","utf8")),v=process.env.EXPECTED,b=fs.readFileSync(`release/mcp-kinetic-gain-${v}.tgz`),integrity="sha512-"+crypto.createHash("sha512").update(b).digest("base64"); if(d.name!=="mcp-kinetic-gain" || d.version!==v || d.dist?.integrity!==integrity) process.exit(2); process.exit(Boolean(d.dist?.attestations?.provenance) ? 0 : 1)' && result=0 || result=$?
+            fi
+            if [ "$result" = "0" ]; then
+              echo "npm published=mcp-kinetic-gain@${expected} with matching tarball integrity and provenance (attempt ${attempt})"
               exit 0
             fi
-            sleep 5
+            if [ "$result" = "2" ]; then
+              echo "::error::npm record for mcp-kinetic-gain@${expected} does not match the verified tarball (name, version or integrity)"
+              exit 1
+            fi
+            remaining=$((deadline - SECONDS))
+            if [ "$remaining" -le 0 ]; then
+              echo "::error::npm did not report mcp-kinetic-gain@${expected} with provenance within 10 minutes (last HTTP status ${status}). Do not re-run npm publish; re-run this failed job."
+              exit 1
+            fi
+            if [ "$delay" -gt "$remaining" ]; then delay=$remaining; fi
+            echo "attempt ${attempt}: HTTP ${status}, record not ready; next check in ${delay}s (${remaining}s left)"
+            sleep "$delay"
+            delay=$((delay * 2))
+            if [ "$delay" -gt 60 ]; then delay=60; fi
           done
-          echo "::error::npm did not report mcp-kinetic-gain@${expected} with provenance after publish"
-          exit 1
 
   release:
-    needs: [verify, publish]
+    # Runs only after the public npm record is verified. A verification timeout
+    # blocks the Release; re-run the failed verify-public job instead.
+    needs: [verify, verify-public]
     runs-on: ubuntu-latest
     permissions:
       contents: write

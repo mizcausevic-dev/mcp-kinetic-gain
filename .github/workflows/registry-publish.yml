@@ -1,7 +1,8 @@
 # Publishes ./server.json to the official MCP Registry using GitHub OIDC auth
 # (no stored secret; the io.github.mizcausevic-dev namespace trusts this repo's
 # identity token). Manual trigger only: run AFTER the npm release is live and
-# server.json/CHANGELOG match it. See docs/REGISTRIES.md.
+# server.json/CHANGELOG match it. Dispatch from main or a v* release tag only;
+# any other ref fails before checkout. See docs/REGISTRIES.md.
 name: Publish to MCP Registry
 
 on:
@@ -20,7 +21,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # workflow_dispatch accepts any branch or tag. Only main and v* release
+      # tags may publish, so an unreviewed branch cannot write the Registry
+      # entry with this repository's OIDC identity.
+      - name: Require main or a v* release tag
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/tags/v*) echo "Publishing from ${GITHUB_REF}" ;;
+            *)
+              echo "::error::Refusing to publish from ${GITHUB_REF}. Dispatch from main or a v* release tag."
+              exit 1
+              ;;
+          esac
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a tag ref to point at a commit on main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          tag_commit=$(git rev-parse "${GITHUB_REF}^{commit}")
+          test "$(git rev-parse HEAD)" = "$tag_commit"
+          if ! git merge-base --is-ancestor "$tag_commit" origin/main; then
+            echo "::error::Tag commit is not on main."
+            exit 1
+          fi
+          tag_version="${GITHUB_REF_NAME#v}"
+          manifest_version=$(node -p "require('./server.json').version")
+          if [ "$tag_version" != "$manifest_version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match server.json version ${manifest_version}."
+            exit 1
+          fi
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
           node-version: '20'
