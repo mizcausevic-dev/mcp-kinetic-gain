@@ -94,11 +94,16 @@ jobs:
           name: release-materials
           path: release/
           if-no-files-found: error
-          retention-days: 7
+          # GitHub allows "Re-run failed jobs" for 30 days. The re-run jobs
+          # download this artifact, so keep it for the whole window.
+          retention-days: 30
 
   publish:
     needs: verify
     runs-on: ubuntu-latest
+    # The release environment admits only v* tags. It is the only job besides
+    # release that receives a write-capable credential (the OIDC token).
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -121,10 +126,46 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           test -f "release/mcp-kinetic-gain-${version}.tgz"
 
+      - name: Check whether npm already serves this exact tarball
+        id: npm-state
+        run: |
+          # npm versions are immutable. If an earlier attempt of this run got
+          # the tarball accepted and then failed, "Re-run failed jobs" must not
+          # call npm publish again. Publish only when the exact version is
+          # absent (HTTP 404). Skip only when the published record names this
+          # package and version with this tarball's sha512 integrity. Any
+          # other answer fails the job. verify-public still checks integrity
+          # and that the provenance names this repository, workflow and tag.
+          version="${GITHUB_REF_NAME#v}"
+          status=$(curl -sS --max-time 15 -H 'Cache-Control: no-cache' \
+            -o existing-package.json -w '%{http_code}' \
+            "https://registry.npmjs.org/mcp-kinetic-gain/${version}?check=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-publish") || status="curl-error"
+          case "$status" in
+            404)
+              echo "npm has no mcp-kinetic-gain@${version}; publishing."
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              ;;
+            200)
+              if EXPECTED="$version" node -e 'const fs=require("fs"),crypto=require("crypto"),d=JSON.parse(fs.readFileSync("existing-package.json","utf8")),v=process.env.EXPECTED,b=fs.readFileSync(`release/mcp-kinetic-gain-${v}.tgz`),integrity="sha512-"+crypto.createHash("sha512").update(b).digest("base64"); process.exit(d.name==="mcp-kinetic-gain" && d.version===v && d.dist?.integrity===integrity ? 0 : 1)'; then
+                echo "::notice::npm already serves mcp-kinetic-gain@${version} with this tarball's sha512 integrity. Skipping npm publish; verify-public still checks the public record and provenance."
+                echo "publish=false" >> "$GITHUB_OUTPUT"
+              else
+                echo "::error::npm already has mcp-kinetic-gain@${version}, but its name, version or integrity does not match the verified tarball. Not publishing."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Unexpected npm registry answer for mcp-kinetic-gain@${version} (HTTP ${status}). Not publishing."
+              exit 1
+              ;;
+          esac
+
       - name: Install an OIDC-capable npm CLI
+        if: steps.npm-state.outputs.publish == 'true'
         run: npm install -g --ignore-scripts npm@11.19.0 && npm --version
 
       - name: Publish the tested tarball with provenance
+        if: steps.npm-state.outputs.publish == 'true'
         run: |
           version="${GITHUB_REF_NAME#v}"
           npm publish "./release/mcp-kinetic-gain-${version}.tgz" --provenance --access public --ignore-scripts
@@ -198,11 +239,81 @@ jobs:
             if [ "$delay" -gt 60 ]; then delay=60; fi
           done
 
+      - name: Verify the provenance names this repository, workflow and tag
+        timeout-minutes: 5
+        run: |
+          # dist.attestations.provenance only says an attestation exists. Read
+          # the SLSA statement from the DSSE envelope and require it to name
+          # this repository, .github/workflows/publish.yml, this tag and this
+          # commit, with the verified tarball as its subject. This reads the
+          # statement npm stores; npm checked the Sigstore signature when it
+          # accepted the publish.
+          version="${GITHUB_REF_NAME#v}"
+          url=$(node -p 'require("./published-package.json").dist.attestations.url')
+          case "$url" in
+            "https://registry.npmjs.org/-/npm/v1/attestations/mcp-kinetic-gain@${version}") ;;
+            *)
+              echo "::error::Unexpected attestation URL in the npm record: ${url}"
+              exit 1
+              ;;
+          esac
+          fetched=""
+          for attempt in 1 2 3 4 5 6; do
+            status=$(curl -sS --max-time 15 -H 'Cache-Control: no-cache' \
+              -o attestations.json -w '%{http_code}' "$url") || status="curl-error"
+            if [ "$status" = "200" ]; then fetched=yes; break; fi
+            echo "attestation fetch attempt ${attempt}: HTTP ${status}; retrying in 10s"
+            sleep 10
+          done
+          if [ -z "$fetched" ]; then
+            echo "::error::Could not fetch ${url} (last HTTP status ${status}). Re-run this failed job."
+            exit 1
+          fi
+          EXPECTED_VERSION="$version" \
+          EXPECTED_REPOSITORY="https://github.com/mizcausevic-dev/mcp-kinetic-gain" \
+          EXPECTED_WORKFLOW=".github/workflows/publish.yml" \
+          EXPECTED_REF="refs/tags/${GITHUB_REF_NAME}" \
+          EXPECTED_COMMIT="$GITHUB_SHA" \
+          node - <<'NODE'
+          const fs = require("fs"), crypto = require("crypto");
+          const env = process.env, v = env.EXPECTED_VERSION;
+          const tgz = fs.readFileSync(`release/mcp-kinetic-gain-${v}.tgz`);
+          const sha512 = crypto.createHash("sha512").update(tgz).digest("hex");
+          const doc = JSON.parse(fs.readFileSync("attestations.json", "utf8"));
+          const slsa = (doc.attestations || []).filter((a) => a.predicateType === "https://slsa.dev/provenance/v1");
+          if (slsa.length !== 1) { console.log(`::error::Expected one SLSA v1 attestation, found ${slsa.length}`); process.exit(1); }
+          const dsse = slsa[0].bundle?.dsseEnvelope;
+          if (dsse?.payloadType !== "application/vnd.in-toto+json") { console.log("::error::DSSE payloadType is not application/vnd.in-toto+json"); process.exit(1); }
+          const st = JSON.parse(Buffer.from(dsse.payload, "base64").toString("utf8"));
+          const bd = st.predicate?.buildDefinition, wf = bd?.externalParameters?.workflow;
+          const subject = (st.subject || []).find((s) => s.name === `pkg:npm/mcp-kinetic-gain@${v}`);
+          const dep = (bd?.resolvedDependencies || []).find((d) => d.uri === `git+${env.EXPECTED_REPOSITORY}@${env.EXPECTED_REF}`);
+          const checks = [
+            ["statement type", st._type, "https://in-toto.io/Statement/v1"],
+            ["predicate type", st.predicateType, "https://slsa.dev/provenance/v1"],
+            ["build type", bd?.buildType, "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"],
+            ["workflow repository", wf?.repository, env.EXPECTED_REPOSITORY],
+            ["workflow path", wf?.path, env.EXPECTED_WORKFLOW],
+            ["workflow ref", wf?.ref, env.EXPECTED_REF],
+            ["source commit", dep?.digest?.gitCommit, env.EXPECTED_COMMIT],
+            ["subject sha512", subject?.digest?.sha512, sha512],
+          ];
+          let failed = 0;
+          for (const [label, got, want] of checks) {
+            const ok = got === want;
+            if (!ok) failed++;
+            console.log(`${ok ? "ok  " : "FAIL"} ${label}: ${got === undefined ? "(missing)" : got}${ok ? "" : ` (expected ${want})`}`);
+          }
+          if (failed) { console.log(`::error::npm provenance for mcp-kinetic-gain@${v} does not match this repository, workflow, tag and tarball (${failed} field(s)).`); process.exit(1); }
+          console.log(`npm provenance for mcp-kinetic-gain@${v} names ${env.EXPECTED_REPOSITORY} ${env.EXPECTED_WORKFLOW} at ${env.EXPECTED_REF}`);
+          NODE
+
   release:
     # Runs only after the public npm record is verified. A verification timeout
     # blocks the Release; re-run the failed verify-public job instead.
     needs: [verify, verify-public]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:
@@ -224,5 +335,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/cyclonedx.json --clobber
           else
-            gh release create "$TAG" release/cyclonedx.json --title "$TAG" --notes "See CHANGELOG.md. Workspace dependency SBOM attached (CycloneDX)."
+            gh release create "$TAG" release/cyclonedx.json --verify-tag --title "$TAG" --notes "See CHANGELOG.md. Workspace dependency SBOM attached (CycloneDX)."
           fi

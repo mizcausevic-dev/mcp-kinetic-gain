@@ -30,9 +30,13 @@ The previous 2026-07-12 handoff recorded an mcp.so submission, [Cline marketplac
 
 ## Future release sequence
 
-1. Merge a reviewed, version-aligned change after CI, actionlint, and CodeQL pass. Confirm the npm Trusted Publisher points to this repository and `.github/workflows/publish.yml`.
+1. Merge a reviewed, version-aligned change after CI, actionlint, and CodeQL pass. Confirm the npm Trusted Publisher points to this repository and `.github/workflows/publish.yml`. As of 2026-12-12 it names no environment, so npm does not yet enforce `release`; adding `release` there on npmjs.com is an open owner step. The `publish` and `release` jobs run in that GitHub environment, which admits only `v*` tags.
 2. Create a new version tag on the reviewed main commit. The tag workflow audits, tests, builds, publishes with OIDC provenance, verifies the exact public npm version record, and attaches a workspace dependency SBOM to the GitHub Release.
-3. Independently inspect the public npm tarball and provenance, then smoke-test an exact-version install. If publication succeeded but `verify-public` timed out, use "Re-run failed jobs" on that run: it re-runs only the read-only verification and, once that passes, the GitHub Release job. Do not rerun `npm publish` for that same version.
+3. Independently inspect the public npm tarball and provenance, then smoke-test an exact-version install. `verify-public` requires the provenance statement to name this repository, `.github/workflows/publish.yml`, the release tag and its commit, with the verified tarball as subject.
+   Rerun rules (release materials are kept for 30 days, GitHub's re-run window):
+   - `verify-public` timed out after a successful publish: use "Re-run failed jobs". It re-runs only the read-only verification and, once that passes, the GitHub Release job.
+   - `publish` failed after npm may have accepted the tarball: use "Re-run failed jobs". The job reads the exact npm version record first. If npm serves the version with the verified tarball's integrity, it skips `npm publish` with a notice and `verify-public` continues. If npm has the version with a different integrity, the job fails; investigate before doing anything else. If npm still answers 404 during propagation, the re-run calls `npm publish`, which npm refuses for an already-published version; wait and re-run again.
+   - Do not use "Re-run all jobs" or a new tag for the same version: the verify job requires the version to be unpublished and will fail.
 4. Manually run `.github/workflows/registry-publish.yml` from `main` or the release tag after npm is live. Any other ref fails before checkout. It verifies the pinned publisher binary and exact package and Registry identities.
 5. Verify the exact public Registry record and maintain a correction/rollback path.
 
