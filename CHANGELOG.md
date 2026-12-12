@@ -6,7 +6,6 @@ All notable changes to this project are documented here.
 
 - Release workflow: move post-publish npm verification into a read-only `verify-public` job that polls the exact version record for up to 10 minutes with backoff (5 s doubling to 60 s). It still requires the verified tarball's sha512 integrity and a provenance attestation, and now fails at once when a record names a different package, version or tarball. A timeout can be retried with "Re-run failed jobs" without re-running `npm publish`; the GitHub Release job still waits for verification. In the `v0.11.0` run the previous 60-second window expired before npm served the record.
 - MCP Registry workflow: refuse to run unless dispatched from `main` or a `v*` tag, require a tag to point at a commit on `main` and match `server.json`, and check out without persisted credentials.
-- MCP Registry workflow: update the pinned `mcp-publisher` from v1.8.1 to v1.8.26 (linux_amd64 SHA-256 `0236fbded8db89b856ac1497158895350e29343e57d6106647ee30cd570af2e6`, matched against the upstream release checksums file and the GitHub asset digest). v1.8.26 has not yet run a publish here; `mcp-publisher validate` still runs before login and publish.
 - Docs: record the 2026-12-12 npm, MCP Registry, tag and GitHub Release state for `0.11.0` in `docs/REGISTRIES.md`.
 
 ## [0.11.0] - 2026-12-12
