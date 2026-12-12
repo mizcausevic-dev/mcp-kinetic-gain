@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- Release workflow: move post-publish npm verification into a read-only `verify-public` job that polls the exact version record for up to 10 minutes with backoff (5 s doubling to 60 s). It still requires the verified tarball's sha512 integrity and a provenance attestation, and now fails at once when a record names a different package, version or tarball. A timeout can be retried with "Re-run failed jobs" without re-running `npm publish`; the GitHub Release job still waits for verification. In the `v0.11.0` run the previous 60-second window expired before npm served the record.
+- MCP Registry workflow: refuse to run unless dispatched from `main` or a `v*` tag, require a tag to point at a commit on `main` and match `server.json`, and check out without persisted credentials.
+- Docs: record the 2026-12-12 npm, MCP Registry, tag and GitHub Release state for `0.11.0` in `docs/REGISTRIES.md`.
+
 ## [0.11.0] - 2026-12-12
 
 - Migration from 0.10.0: correct AI Tutor Cards that declare an under-13 audience with `coppa_compliant=false` or a minimum age above the maximum age; pass canonical HTTPS hostname origins (no credentials, path, query, fragment or IP literal) to `aeo_well_known_url` and `tutor_card_well_known_url`; use kebab-case `tutor_id` values. Do not match on validation error text, which now comes from Zod 4.
