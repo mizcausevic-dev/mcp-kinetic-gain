@@ -19,9 +19,9 @@ concurrency:
 
 env:
   # One exact Node.js release for every job, so verify and rebuild pack with
-  # the same Node and bundled npm. 20.20.2 is the newest 20.x listed in
+  # the same Node and bundled npm. 22.24.0 is the newest 22.x (LTS) listed in
   # https://nodejs.org/dist/index.json (checked 2026-12-12). Change it here only.
-  NODE_VERSION: '20.20.2'
+  NODE_VERSION: '22.24.0'
 
 jobs:
   verify:
