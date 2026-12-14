@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- Enforce the advertised JSON Schemas before dispatch and validate unsigned Claims Cards before hashing.
+- Network-backed MCP results carry a trust label and data envelope or a bounded omission summary. Consumers must read the new envelope.
+- Writes require explicit operator opt-in through `AUDIT_STREAM_ALLOW_EMIT=true` and use the fixed source `mcp-kinetic-gain`. Keep per-call approvals enabled in the client.
+
 - Workflows: move every GitHub Action to its current major release, still pinned to a full commit SHA with the exact version in the comment. All of them now run on Node 24, which removes the Node 20 deprecation warning the runner printed for `actions/checkout` v4.
   - `actions/checkout` v4.3.1 (`34e1148`) to v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`), in all six workflows. `persist-credentials: false` stays where it was set.
   - `actions/setup-node` v4.4.0 (`49933ea`) to v7.2.0 (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`), in `ci.yml`, `publish.yml` and `registry-publish.yml`. The release jobs (`publish.yml` and `registry-publish.yml`) now set `package-manager-cache: false`, as upstream recommends for privileged workflows: since v5 setup-node restores an npm cache on its own when `package.json` names npm in `packageManager`. This repository has no `packageManager` field today, so nothing changes now; the input keeps a later field from adding a cache to the release path. v7 no longer exports a placeholder `NODE_AUTH_TOKEN` with `registry-url`; npm trusted publishing (OIDC) does not use it, and npm 10.9.9 and 11.6.1 read the public registry (`npm view`, `npm audit signatures`) with the token variable unset.

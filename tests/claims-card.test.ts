@@ -139,6 +139,11 @@ describe("claims_card_inspect", () => {
 });
 
 describe("claims_card_sign", () => {
+  it("refuses malformed cards before producing a digest", async () => {
+    const out = parse(await handleClaimsCardSign({ document: {} }));
+    expect(out.error).toBeTruthy();
+    expect(out.card_hash).toBeUndefined();
+  });
   it("computes the known canonical SHA-256 (attestation-excluded)", async () => {
     const out = parse(await handleClaimsCardSign({ document: validCard() }));
     expect(out.card_hash).toBe(EXPECTED_CARD_HASH);

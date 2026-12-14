@@ -62,11 +62,14 @@ import { pathToFileURL } from "node:url";
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import type { JsonSchemaType } from "@modelcontextprotocol/sdk/validation";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 
+import { callContext, remoteResult } from "./remote-result.js";
 import { toolDescriptors } from "./tools.js";
 import { PACKAGE_VERSION } from "./version.js";
 
@@ -305,6 +308,7 @@ export const handlers: Record<string, (args: any) => Promise<string>> = {
 // failed live calls. Mark those results as MCP errors so clients cannot treat
 // a failed audit write or an invalid status preview as a successful tool call.
 const structuredErrorTools = new Set([
+  "claims_card_sign",
   "audit_event_emit",
   "audit_events_query",
   "audit_chain_verify_live",
@@ -323,6 +327,17 @@ function isStructuredErrorResult(name: string, result: string): boolean {
 }
 
 export function buildServer(): Server {
+  // The low-level Server does not enforce inputSchema at tools/call. Compile
+  // every advertised contract before accepting requests so an invalid schema
+  // stops startup instead of silently bypassing validation.
+  const provider = new AjvJsonSchemaValidator();
+  const inputValidators = new Map(toolDescriptors.map((tool) => [
+    tool.name,
+    provider.getValidator(tool.inputSchema as JsonSchemaType),
+  ]));
+  if (inputValidators.size !== toolDescriptors.length) {
+    throw new Error("duplicate MCP tool descriptor name");
+  }
   const server = new Server(
     { name: "mcp-kinetic-gain", version: PACKAGE_VERSION },
     { capabilities: { tools: {} } },
@@ -334,21 +349,32 @@ export function buildServer(): Server {
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    const handler = handlers[name];
-    if (!handler) {
+    const handler = Object.prototype.hasOwnProperty.call(handlers, name)
+      ? handlers[name]
+      : undefined;
+    const validate = inputValidators.get(name);
+    if (!handler || !validate) {
       return {
         content: [{ type: "text", text: `unknown tool: ${name}` }],
         isError: true,
       };
     }
+    const validation = validate(args ?? {});
+    if (!validation.valid) {
+      return {
+        content: [{ type: "text", text: `invalid arguments for ${name}: ${validation.errorMessage}` }],
+        isError: true,
+      };
+    }
+    const context = { remote: false };
     try {
-      const result = await handler(args ?? {});
-      const content = [{ type: "text" as const, text: result }];
+      const result = await callContext.run(context, () => handler(validation.data));
+      const content = [{ type: "text" as const, text: context.remote ? remoteResult(result) : result }];
       return isStructuredErrorResult(name, result)
         ? { content, isError: true }
         : { content };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = context.remote ? "Remote request or validation failed" : err instanceof Error ? err.message : String(err);
       return { content: [{ type: "text", text: message }], isError: true };
     }
   });

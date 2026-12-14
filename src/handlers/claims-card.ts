@@ -90,10 +90,18 @@ export async function handleClaimsCardInspect(args: { document: AnyRecord }): Pr
 // ---------------------------------------------------------------------------
 // claims_card_sign
 // ---------------------------------------------------------------------------
+// Hash and signature are outputs. Validate every other required field before hashing.
+const unsignedClaimsCard = claimsCardSchema.extend({
+  attestation: claimsCardSchema.shape.attestation.omit({ card_hash: true, signature: true }),
+});
+
 export async function handleClaimsCardSign(args: { document: AnyRecord }): Promise<string> {
   const d = args?.document;
   if (d === null || typeof d !== "object" || Array.isArray(d)) {
     return pretty({ error: "`document` must be a JSON object" });
+  }
+  if (!unsignedClaimsCard.safeParse(d).success) {
+    return pretty({ error: "Invalid unsigned Claims Decision Card" });
   }
   // Deep-clone, then strip the attestation fields that are downstream of the hash.
   const clone = JSON.parse(JSON.stringify(d)) as AnyRecord;

@@ -23,6 +23,8 @@ async function withAuditUrl<T>(
   run: () => Promise<T>,
   token: string | null = TEST_TOKEN,
 ): Promise<T> {
+  const previousEmit = process.env.AUDIT_STREAM_ALLOW_EMIT;
+  process.env.AUDIT_STREAM_ALLOW_EMIT = "true";
   const previous = process.env.AUDIT_STREAM_URL;
   const previousToken = process.env.AUDIT_STREAM_TOKEN;
   process.env.AUDIT_STREAM_URL = url;
@@ -31,6 +33,8 @@ async function withAuditUrl<T>(
   try {
     return await run();
   } finally {
+    if (previousEmit === undefined) delete process.env.AUDIT_STREAM_ALLOW_EMIT;
+    else process.env.AUDIT_STREAM_ALLOW_EMIT = previousEmit;
     if (previous === undefined) delete process.env.AUDIT_STREAM_URL;
     else process.env.AUDIT_STREAM_URL = previous;
     if (previousToken === undefined) delete process.env.AUDIT_STREAM_TOKEN;
@@ -62,6 +66,7 @@ describe("live audit-stream boundaries", () => {
   });
 
   it("sends the bearer token to each live endpoint and accepts a matching sink", async () => {
+    let sent = "";
     const seen: Array<{ path: string; method: string; auth: string | undefined }> = [];
     const server = createServer((req, res) => {
       seen.push({
@@ -71,8 +76,9 @@ describe("live audit-stream boundaries", () => {
       });
       res.setHeader("content-type", "application/json");
       if (req.url === "/events" && req.method === "POST") {
+        req.on("data", (chunk) => { sent += String(chunk); });
         res.writeHead(201);
-        res.end(JSON.stringify({ event_id: 1, hash: "a".repeat(64), kind: "other", source: "manual" }));
+        res.end(JSON.stringify({ event_id: 1, hash: "a".repeat(64), kind: "other", source: "mcp-kinetic-gain" }));
       } else if (req.url?.startsWith("/events")) {
         res.end("[]");
       } else {
@@ -82,10 +88,11 @@ describe("live audit-stream boundaries", () => {
     const port = await listen(server);
     try {
       await withAuditUrl(`http://127.0.0.1:${port}`, async () => {
-        expect(JSON.parse(await handleAuditEventEmit({ kind: "other", source: "manual" })).ok).toBe(true);
+        expect(JSON.parse(await handleAuditEventEmit({ kind: "other" })).ok).toBe(true);
         expect(JSON.parse(await handleAuditEventsQuery({ source: "manual", limit: 1 })).count).toBe(0);
         expect(JSON.parse(await handleAuditChainVerifyLive({})).valid).toBe(true);
       });
+      expect(JSON.parse(sent).source).toBe("mcp-kinetic-gain");
       expect(seen).toEqual([
         { path: "/events", method: "POST", auth: `Bearer ${TEST_TOKEN}` },
         { path: "/events?source=manual&limit=1", method: "GET", auth: `Bearer ${TEST_TOKEN}` },
@@ -122,12 +129,12 @@ describe("live audit-stream boundaries", () => {
     });
     const port = await listen(server);
     const validReceipt = {
-      event_id: 1, hash: "a".repeat(64), kind: "other", source: "manual",
+      event_id: 1, hash: "a".repeat(64), kind: "other", source: "mcp-kinetic-gain",
     };
     const cases: Array<{ route: "emit" | "query" | "verify"; code: number; data: string }> = [
       { route: "emit", code: 200, data: JSON.stringify(validReceipt) },
       { route: "emit", code: 201, data: "<html>leak-marker</html>" },
-      { route: "emit", code: 201, data: JSON.stringify({ event_id: 1, kind: "other", source: "manual" }) },
+      { route: "emit", code: 201, data: JSON.stringify({ event_id: 1, kind: "other", source: "mcp-kinetic-gain" }) },
       { route: "emit", code: 201, data: JSON.stringify({ ...validReceipt, source: "other-producer" }) },
       { route: "query", code: 200, data: "<html>leak-marker</html>" },
       { route: "query", code: 200, data: JSON.stringify({ events: [] }) },
@@ -142,7 +149,7 @@ describe("live audit-stream boundaries", () => {
         body = item.data;
         const out = await withAuditUrl(`http://127.0.0.1:${port}`, () => {
           if (item.route === "emit") {
-            return handleAuditEventEmit({ kind: "other", source: "manual" });
+            return handleAuditEventEmit({ kind: "other", source: "mcp-kinetic-gain" });
           }
           if (item.route === "query") return handleAuditEventsQuery({});
           return handleAuditChainVerifyLive({});
@@ -201,7 +208,7 @@ describe("live audit-stream boundaries", () => {
     try {
       for (const payload of [undefined, null, [], "text", 7, new Date(), new Map(), cyclic]) {
         const out = await withAuditUrl(`http://127.0.0.1:${port}`, () =>
-          handleAuditEventEmit({ kind: "other", source: "manual", payload }),
+          handleAuditEventEmit({ kind: "other", source: "mcp-kinetic-gain", payload }),
         );
         expect(JSON.parse(out).error).toMatch(/payload/);
       }
@@ -234,16 +241,16 @@ describe("live audit-stream boundaries", () => {
 
   it("rejects an oversized event before sending it", async () => {
     const out = await withAuditUrl("http://127.0.0.1:1", () =>
-      handleAuditEventEmit({ kind: "test", source: "test", payload: { text: "x".repeat(70_000) } }),
+      handleAuditEventEmit({ kind: "test", payload: { text: "x".repeat(70_000) } }),
     );
     expect(JSON.parse(out).error).toMatch(/byte limit/);
   });
 
-  it("rejects a source label the audit-stream service would reject", async () => {
+  it("rejects a caller-supplied producer identity", async () => {
     const out = await withAuditUrl("http://127.0.0.1:1", () =>
-      handleAuditEventEmit({ kind: "other", source: "not a service", payload: {} }),
+      handleAuditEventEmit({ kind: "other", source: "other-service", payload: {} }),
     );
-    expect(JSON.parse(out).error).toMatch(/ASCII service identifier/);
+    expect(JSON.parse(out).error).toMatch(/source is fixed/);
   });
 
   it("does not forward a POST across a redirect", async () => {
@@ -260,7 +267,7 @@ describe("live audit-stream boundaries", () => {
     const sourcePort = await listen(source);
     try {
       const out = await withAuditUrl(`http://127.0.0.1:${sourcePort}`, () =>
-        handleAuditEventEmit({ kind: "test", source: "test", payload: {} }),
+        handleAuditEventEmit({ kind: "test", payload: {} }),
       );
       expect(JSON.parse(out).error).toMatch(/failed to reach audit-stream/);
       expect(destinationHits).toBe(0);
@@ -285,4 +292,12 @@ describe("live audit-stream boundaries", () => {
       await close(server);
     }
   });
+});
+
+it("requires independent write opt-in even with configured read access", async () => {
+  const result = await withAuditUrl("http://127.0.0.1:1", async () => {
+    delete process.env.AUDIT_STREAM_ALLOW_EMIT;
+    return handleAuditEventEmit({ kind: "other" });
+  });
+  expect(JSON.parse(result).error).toMatch(/disabled/);
 });

@@ -21,7 +21,7 @@ export const toolDescriptors = [
   // --------------------------------------------------------------------------
   {
     name: "aeo_fetch",
-    description: "Fetch the full AEO Protocol declaration at an origin's /.well-known/aeo.json. Returns the raw conforming JSON document.",
+    description: "Fetch the full AEO Protocol declaration at an origin's /.well-known/aeo.json. Returns labeled untrusted data or a size summary if over budget.",
     inputSchema: {
       type: "object",
       required: ["origin"],
@@ -802,7 +802,7 @@ export const toolDescriptors = [
   {
     name: "audit_event_emit",
     description:
-      "POSTs a governance event to the audit-stream-py instance configured by AUDIT_STREAM_URL and AUDIT_STREAM_TOKEN. This sends kind, caller-asserted source, and payload to that service. The bearer token authenticates this MCP process, not the claimed producer or tenant. Obtain the user's approval before recording an event; omit secrets and personal data unless the service is approved for them. The server assigns event_id/timestamp/prev_hash/hash. Returns a validated service event receipt or a structured error; receipt does not prove durable storage or event completeness.",
+      "Write one event with server-fixed source mcp-kinetic-gain to the configured audit service. Requires AUDIT_STREAM_ALLOW_EMIT=true, AUDIT_STREAM_URL and AUDIT_STREAM_TOKEN. Obtain explicit user approval for each write. Keep secrets and personal data out of the payload. A validated receipt does not establish durable storage or independent verification of the claim.",
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -811,7 +811,7 @@ export const toolDescriptors = [
     },
     inputSchema: {
       type: "object",
-      required: ["kind", "source"],
+      required: ["kind"],
       additionalProperties: false,
       properties: {
         kind: {
@@ -821,14 +821,7 @@ export const toolDescriptors = [
           description:
             "The audit-stream-py service accepts only its declared event kinds (for example decision_card_drafted, request_denied, or watch_drifted). Use 'other' for ad-hoc kinds; unknown values are rejected by the sink.",
         },
-        source: {
-          type: "string",
-          minLength: 1,
-          maxLength: 128,
-          pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
-          description:
-            "Caller-asserted ASCII producer label, not an authenticated identity. Use a stable identifier such as 'mcp-kinetic-gain' or 'manual'; do not claim another producer's identity without evidence.",
-        },
+        source: { type: "string", const: "mcp-kinetic-gain", description: "Optional fixed server identifier." },
         payload: {
           type: "object",
           description: "Optional plain-object payload to record alongside kind+source. Invalid supplied payloads are rejected, not dropped.",

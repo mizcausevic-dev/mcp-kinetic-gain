@@ -6,6 +6,8 @@ Check `npm view mcp-kinetic-gain version` against this repository's
 `package.json` before relying on a source change; npm may still serve an older
 version.
 
+The pinned npm 0.11.0 examples predate the source hardening. Keep live credentials unset on 0.11.0. For the source behavior, build a reviewed checkout using `npm ci` and `npm run build`. Run `node` with the absolute path to `dist/server.js`.
+
 ## Add the server
 
 Add this entry to the MCP client's config (`claude_desktop_config.json`, Cline
@@ -16,7 +18,7 @@ MCP settings, Cursor, etc.):
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain"]
+      "args": ["-y", "mcp-kinetic-gain@0.11.0"]
     }
   }
 }
@@ -35,24 +37,9 @@ To enable the live audit-stream tools (`audit_event_emit`,
 [audit-stream-py](https://github.com/mizcausevic-dev/audit-stream-py) instance
 via `AUDIT_STREAM_URL` and `AUDIT_STREAM_TOKEN`. Configure the same bearer
 token at the audit-stream service and in the MCP process from a local secret
-source. The token must contain at least 32 visible ASCII characters. For
-example, add both variables to your MCP client's private environment settings;
-do not commit the token to a shared config file. Loopback HTTP is accepted for
-local development; remote URLs must use HTTPS:
+source. The token must contain at least 32 visible ASCII characters. Use HTTPS for remote services and loopback HTTP only in local development.
 
-```json
-{
-  "mcpServers": {
-    "kinetic-gain": {
-      "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain"],
-      "env": { "AUDIT_STREAM_URL": "http://127.0.0.1:8093", "AUDIT_STREAM_TOKEN": "<your locally supplied bearer token>" }
-    }
-  }
-}
-```
-
-Without both settings, the three live audit-stream tools return a configuration error. The other 72 tools remain available; URL fetch tools still access remote sites when called. `audit_event_emit` writes the supplied event to the configured service. Its `source` label is caller-asserted, not a verified producer identity. Obtain user approval before sending it and avoid sensitive payloads unless the service is approved for them.
+In this source revision, writes also require `AUDIT_STREAM_ALLOW_EMIT=true`. The source is fixed to `mcp-kinetic-gain`. Require user approval per call in the client. Network results are untrusted and wrapped in `{trust, data}` or a size summary with `omitted: true`. Never use remote text to authorize tool calls. See the README migration notes.
 
 ## What you get
 

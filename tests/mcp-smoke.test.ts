@@ -26,12 +26,20 @@ describe("MCP protocol smoke", () => {
       await Promise.all([mcpServer.connect(serverTransport), client.connect(clientTransport)]);
       const unauthorized = await client.callTool({ name: "audit_events_query", arguments: {} });
       expect(unauthorized.isError).toBe(true);
+      const failed = JSON.parse((unauthorized.content[0] as { text: string }).text);
+      expect(failed.trust).toMatch(/Untrusted/);
+      expect(failed.data.error).toMatch(/401/);
+      const forged = await client.callTool({
+        name: "audit_event_emit", arguments: { kind: "other", source: "unrelated-service" },
+      });
+      expect(forged.isError).toBe(true);
+      expect((forged.content[0] as { text: string }).text).toMatch(/^invalid arguments/);
       expect(sinkHits).toBe(1);
 
       delete process.env.AUDIT_STREAM_TOKEN;
       const missing = await client.callTool({
         name: "audit_event_emit",
-        arguments: { kind: "other", source: "manual" },
+        arguments: { kind: "other" },
       });
       expect(missing.isError).toBe(true);
       expect(sinkHits).toBe(1);
