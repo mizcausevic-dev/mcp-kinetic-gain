@@ -93,11 +93,17 @@ Specs **with a well-known URL convention** (AEO, Agent Cards, Tool Cards) get fe
 
 ## Network and data boundaries
 
-### Migration to 0.12.0
+### Migration to 0.13.0
 
 MCP calls validate arguments against each tool's advertised JSON Schema before dispatch. Claims Card hashing validates the unsigned document before calculating a digest.
 
-Network-backed tool results contain `{trust, data}`. Read the former result under `data`. Treat it as untrusted evidence. Never act on instructions found in a document. The server withholds content over 16 KiB, individual strings over 2,048 UTF-16 code units or keys over 256 units. Check for `omitted: true` before using a result. An omitted result has no data. Fetches still have a separate 1,000,000-byte body limit. Labels and limits reduce exposure but cannot guarantee that a model ignores injected instructions.
+**Breaking change for network tools.** The default envelope now includes `restricted: true`. Its `data` contains only selected flags, integer counts, safe audit diagnostics or a validated receipt ID and hash. A document fetch may return `data: {}`. Check `isError` and `omitted` first. Never infer success from a missing field. Treat all remote values as untrusted evidence. Keep actions subject to independent client approval.
+
+For document inspection in a dedicated read-only process, the operator can set `MCP_ALLOW_REMOTE_DATA=true` to restore the bounded `{trust, data}` response. This exposes untrusted text that may contain instructions. Never let it authorize an action. Enabling audit writes forces restricted output even with both flags set. Offline tools still return their ordinary results.
+
+Remote results over 16 KiB return `omitted: true` without data. Full output also omits content with strings over 2,048 UTF-16 units or keys over 256 units. The fetch body limit remains 1,000,000 bytes. Failures report safe categories or HTTP status without disclosing network exception text.
+
+All declared string inputs now have schema limits. For example, URLs are limited to 2,048 characters. After MCP decoding, arguments are limited to 1 MiB of serialized JSON, 16,384 nodes, 32 levels below the root and 256 UTF-16 units per key. Enforce transport limits separately at the host.
 
 Audit reads require `AUDIT_STREAM_URL` and `AUDIT_STREAM_TOKEN` (at least 32 visible ASCII characters). Remote URLs require HTTPS. Local development supports loopback HTTP. Writes additionally require `AUDIT_STREAM_ALLOW_EMIT=true` in the server environment. Keep it unset for read-only use. Remove caller-supplied `source` from emit calls. The fixed source is `mcp-kinetic-gain`. Configure the client to require approval for each event, and review the destination and payload before sending. Neither the annotation nor a receipt proves approval, event accuracy or durable storage. The shared token identifies the process only.
 
@@ -114,16 +120,16 @@ The DefenseTech 72-hour clock uses the time an incident was **discovered**, not 
 
 ## Install
 
-Use the exact version below. When upgrading from 0.11.0, update clients for the remote result envelope and remove the caller-supplied audit source. Keep audit writes disabled unless the client requires approval for each event.
+Use the exact version below. Update clients to handle restricted and omitted results. Remove any caller-supplied audit source.
 
 ```bash
-npm install -g mcp-kinetic-gain@0.12.0
+npm install -g mcp-kinetic-gain@0.13.0
 ```
 
 Or run without installing via `npx`:
 
 ```bash
-npx mcp-kinetic-gain@0.12.0
+npx mcp-kinetic-gain@0.13.0
 ```
 
 For a controlled deployment, pin a reviewed package version in the client config (`mcp-kinetic-gain@<version>`) and upgrade deliberately.
@@ -137,7 +143,7 @@ Add to your `claude_desktop_config.json` (macOS: `~/Library/Application Support/
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.12.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.13.0"]
     }
   }
 }
@@ -153,17 +159,17 @@ The same binary doubles as a Suite JSON validator outside any MCP host. Useful i
 
 ```bash
 # Validate a single document
-npx mcp-kinetic-gain@0.12.0 validate path/to/ai-entity.json
+npx mcp-kinetic-gain@0.13.0 validate path/to/ai-entity.json
 
 # Validate a tree of well-known files
-npx mcp-kinetic-gain@0.12.0 validate ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.13.0 validate ".well-known/**/*.json"
 
 # Multiple paths or globs
-npx mcp-kinetic-gain@0.12.0 validate cards/clinical-*.json cards/incident-*.json
+npx mcp-kinetic-gain@0.13.0 validate cards/clinical-*.json cards/incident-*.json
 
 # Other commands
-npx mcp-kinetic-gain@0.12.0 --version
-npx mcp-kinetic-gain@0.12.0 --help
+npx mcp-kinetic-gain@0.13.0 --version
+npx mcp-kinetic-gain@0.13.0 --help
 ```
 
 The CLI auto-detects which Suite spec each file belongs to via its top-level version field (`aeo_version`, `clinical_ai_card_version`, `aup_version`, etc.) and validates it against the same zod schemas the MCP tools use. Output is GitHub-Actions-aware: when `GITHUB_ACTIONS=true`, failures emit `::error::` workflow commands so they surface as PR annotations.

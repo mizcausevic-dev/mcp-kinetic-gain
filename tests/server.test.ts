@@ -200,7 +200,9 @@ describe("AEO Protocol", () => {
       ]);
       const envelope = JSON.parse((remote.content[0] as { text: string }).text);
       expect(envelope.trust).toMatch(/Untrusted/);
-      expect(envelope.data.entity.name).toBe("Example Org");
+      expect(envelope.restricted).toBe(true);
+      expect(envelope.data.entity).toBeUndefined();
+      expect(JSON.stringify(envelope)).not.toContain("Example Org");
       expect(JSON.parse((local.content[0] as { text: string }).text).url).toContain("example.com");
     } finally {
       await client.close();

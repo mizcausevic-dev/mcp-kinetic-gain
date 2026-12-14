@@ -6,7 +6,7 @@ Check `npm view mcp-kinetic-gain version` against this repository's
 `package.json` before relying on a source change; npm may still serve an older
 version.
 
-Use 0.12.0 for the schema checks and remote result envelope. Read the `data` field or handle an `omitted` response. Omit `source` on audit events. Leave `AUDIT_STREAM_ALLOW_EMIT` unset for read-only operation. Require approval for each write in the client.
+Use 0.13.0. Check `isError`, `omitted` and `restricted` before reading `data`. Remote text is withheld by default. Only an operator can enable bounded external data with `MCP_ALLOW_REMOTE_DATA=true` in a separate read-only process. Leave `AUDIT_STREAM_ALLOW_EMIT` unset for read-only use. Writes force restricted output. Omit `source` on events and require client approval for each write.
 
 ## Add the server
 
@@ -18,7 +18,7 @@ MCP settings, Cursor, etc.):
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.12.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.13.0"]
     }
   }
 }
