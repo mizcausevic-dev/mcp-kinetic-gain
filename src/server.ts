@@ -69,7 +69,8 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 
-import { callContext, remoteResult } from "./remote-result.js";
+import { withinInputBudget } from "./input-budget.js";
+import { callContext, remoteResult, remoteFailure } from "./remote-result.js";
 import { toolDescriptors } from "./tools.js";
 import { PACKAGE_VERSION } from "./version.js";
 
@@ -355,26 +356,29 @@ export function buildServer(): Server {
     const validate = inputValidators.get(name);
     if (!handler || !validate) {
       return {
-        content: [{ type: "text", text: `unknown tool: ${name}` }],
+        content: [{ type: "text", text: /^[a-zA-Z0-9_]{1,80}$/.test(name) ? `unknown tool: ${name}` : "unknown tool" }],
         isError: true,
       };
+    }
+    if (!withinInputBudget(args ?? {})) {
+      return { content: [{ type: "text", text: `invalid arguments for ${name}: input budget exceeded` }], isError: true };
     }
     const validation = validate(args ?? {});
     if (!validation.valid) {
       return {
-        content: [{ type: "text", text: `invalid arguments for ${name}: ${validation.errorMessage}` }],
+        content: [{ type: "text", text: `invalid arguments for ${name}: schema mismatch` }],
         isError: true,
       };
     }
     const context = { remote: false };
     try {
       const result = await callContext.run(context, () => handler(validation.data));
-      const content = [{ type: "text" as const, text: context.remote ? remoteResult(result) : result }];
+      const content = [{ type: "text" as const, text: context.remote ? remoteResult(result, name) : result }];
       return isStructuredErrorResult(name, result)
         ? { content, isError: true }
         : { content };
     } catch (err) {
-      const message = context.remote ? "Remote request or validation failed" : err instanceof Error ? err.message : String(err);
+      const message = context.remote ? remoteFailure(err) : err instanceof Error ? err.message : String(err);
       return { content: [{ type: "text", text: message }], isError: true };
     }
   });

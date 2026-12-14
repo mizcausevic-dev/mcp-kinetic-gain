@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [0.13.0] - 2026-12-14
+
+- Remote tool results now use a restricted summary by default. See the README for read-only inspection and migration. Audit writes always force restricted output.
+- Bound string fields in all tool schemas and reject excessive decoded arguments before dispatch.
+- Distinguish HTTP status, timeout, blocked destinations, redirects, response limits and parsing errors without returning raw exceptions.
+
 ## [0.12.0] - 2026-12-13
 
 - Check the npm CLI archive against its pinned SHA-512 before use in the release workflow.
