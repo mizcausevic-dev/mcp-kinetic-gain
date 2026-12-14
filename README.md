@@ -93,7 +93,7 @@ Specs **with a well-known URL convention** (AEO, Agent Cards, Tool Cards) get fe
 
 ## Network and data boundaries
 
-### Source changes and migration
+### Migration to 0.12.0
 
 MCP calls validate arguments against each tool's advertised JSON Schema before dispatch. Claims Card hashing validates the unsigned document before calculating a digest.
 
@@ -114,19 +114,16 @@ The DefenseTech 72-hour clock uses the time an incident was **discovered**, not 
 
 ## Install
 
-These examples pin npm 0.11.0, which predates the source changes above. Keep its live audit credentials unset. To run this
-source checkout instead, use `npm ci`, `npm run build`, then
-`node dist/server.js`. Check `npm view mcp-kinetic-gain version` before relying
-on a particular source change.
+Use the exact version below. When upgrading from 0.11.0, update clients for the remote result envelope and remove the caller-supplied audit source. Keep audit writes disabled unless the client requires approval for each event.
 
 ```bash
-npm install -g mcp-kinetic-gain@0.11.0
+npm install -g mcp-kinetic-gain@0.12.0
 ```
 
 Or run without installing via `npx`:
 
 ```bash
-npx mcp-kinetic-gain@0.11.0
+npx mcp-kinetic-gain@0.12.0
 ```
 
 For a controlled deployment, pin a reviewed package version in the client config (`mcp-kinetic-gain@<version>`) and upgrade deliberately.
@@ -140,7 +137,7 @@ Add to your `claude_desktop_config.json` (macOS: `~/Library/Application Support/
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.11.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.12.0"]
     }
   }
 }
@@ -156,17 +153,17 @@ The same binary doubles as a Suite JSON validator outside any MCP host. Useful i
 
 ```bash
 # Validate a single document
-npx mcp-kinetic-gain@0.11.0 validate path/to/ai-entity.json
+npx mcp-kinetic-gain@0.12.0 validate path/to/ai-entity.json
 
 # Validate a tree of well-known files
-npx mcp-kinetic-gain@0.11.0 validate ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.12.0 validate ".well-known/**/*.json"
 
 # Multiple paths or globs
-npx mcp-kinetic-gain@0.11.0 validate cards/clinical-*.json cards/incident-*.json
+npx mcp-kinetic-gain@0.12.0 validate cards/clinical-*.json cards/incident-*.json
 
 # Other commands
-npx mcp-kinetic-gain@0.11.0 --version
-npx mcp-kinetic-gain@0.11.0 --help
+npx mcp-kinetic-gain@0.12.0 --version
+npx mcp-kinetic-gain@0.12.0 --help
 ```
 
 The CLI auto-detects which Suite spec each file belongs to via its top-level version field (`aeo_version`, `clinical_ai_card_version`, `aup_version`, etc.) and validates it against the same zod schemas the MCP tools use. Output is GitHub-Actions-aware: when `GITHUB_ACTIONS=true`, failures emit `::error::` workflow commands so they surface as PR annotations.

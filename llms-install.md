@@ -6,7 +6,7 @@ Check `npm view mcp-kinetic-gain version` against this repository's
 `package.json` before relying on a source change; npm may still serve an older
 version.
 
-The pinned npm 0.11.0 examples predate the source hardening. Keep live credentials unset on 0.11.0. For the source behavior, build a reviewed checkout using `npm ci` and `npm run build`. Run `node` with the absolute path to `dist/server.js`.
+Use 0.12.0 for the schema checks and remote result envelope. Read the `data` field or handle an `omitted` response. Omit `source` on audit events. Leave `AUDIT_STREAM_ALLOW_EMIT` unset for read-only operation. Require approval for each write in the client.
 
 ## Add the server
 
@@ -18,7 +18,7 @@ MCP settings, Cursor, etc.):
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.11.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.12.0"]
     }
   }
 }
