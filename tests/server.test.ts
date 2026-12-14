@@ -5,7 +5,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { handlers } from "../src/server.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { buildServer, handlers } from "../src/server.js";
 import { __allowFetchTargetForTests, canonicalSha256, stripTrailingSlashes } from "../src/common.js";
 import {
   dispatchCli,
@@ -183,6 +185,26 @@ describe("AEO Protocol", () => {
   it("aeo_well_known_url rejects noncanonical origins", async () => {
     for (const invalid of ["http://example.com", "https://example.com/path", "https://user@example.com", "https://127.0.0.1"]) {
       await expect(handlers.aeo_well_known_url!({ origin: invalid })).rejects.toThrow("HTTPS hostname");
+    }
+  });
+
+  it("labels network content at the MCP boundary without changing offline results", async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const server = buildServer();
+    const client = new Client({ name: "provenance-test", version: "1.0.0" }, { capabilities: {} });
+    try {
+      await Promise.all([server.connect(a), client.connect(b)]);
+      const [remote, local] = await Promise.all([
+        client.callTool({ name: "aeo_fetch", arguments: { origin } }),
+        client.callTool({ name: "aeo_well_known_url", arguments: { origin: "https://example.com" } }),
+      ]);
+      const envelope = JSON.parse((remote.content[0] as { text: string }).text);
+      expect(envelope.trust).toMatch(/Untrusted/);
+      expect(envelope.data.entity.name).toBe("Example Org");
+      expect(JSON.parse((local.content[0] as { text: string }).text).url).toContain("example.com");
+    } finally {
+      await client.close();
+      await server.close();
     }
   });
 

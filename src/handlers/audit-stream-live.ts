@@ -16,8 +16,10 @@
  * AUDIT_STREAM_TOKEN. Both are required for live calls; offline tools do not
  * need either setting.
  */
+import { markRemote } from "../remote-result.js";
 import { pretty } from "../common.js";
 
+const EMIT_SOURCE = "mcp-kinetic-gain";
 const DEFAULT_TIMEOUT_MS = 5_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const MAX_EVENT_BYTES = 64_000;
@@ -49,6 +51,7 @@ async function fetchWithTimeout(
   url: string,
   init: RequestInit & { timeoutMs?: number },
 ): Promise<{ ok: boolean; status: number; text: string }> {
+  markRemote();
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), init.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
@@ -83,12 +86,12 @@ async function fetchWithTimeout(
 
 /**
  * POST one event to audit-stream-py. The server assigns event_id +
- * timestamp + prev_hash + hash; callers only provide kind + source +
+ * timestamp + prev_hash + hash; callers only provide kind +
  * payload. Returns the service's event receipt after validating its shape.
  */
 export async function handleAuditEventEmit(args: {
   kind: unknown;
-  source: unknown;
+  source?: unknown;
   payload?: unknown;
 }): Promise<string> {
   const config = connection();
@@ -96,11 +99,11 @@ export async function handleAuditEventEmit(args: {
   if (typeof args.kind !== "string" || !/^[a-z][a-z0-9_]{0,127}$/.test(args.kind)) {
     return pretty({ error: "`kind` must be a non-empty ASCII event-kind identifier" });
   }
-  if (typeof args.source !== "string" || !args.source) {
-    return pretty({ error: "`source` is required and must be a non-empty string" });
+  if (process.env.AUDIT_STREAM_ALLOW_EMIT !== "true") {
+    return pretty({ error: "Audit writes are disabled. Operator opt-in is required." });
   }
-  if (args.source.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(args.source)) {
-    return pretty({ error: "`source` must be an ASCII service identifier of at most 128 characters" });
+  if (args.source !== undefined && args.source !== EMIT_SOURCE) {
+    return pretty({ error: "The event source is fixed by this server." });
   }
   const hasPayload = Object.prototype.hasOwnProperty.call(args, "payload");
   if (hasPayload && !isPlainRecord(args.payload)) {
@@ -109,7 +112,7 @@ export async function handleAuditEventEmit(args: {
   const payload = hasPayload ? args.payload : {};
   let body: string;
   try {
-    body = JSON.stringify({ kind: args.kind, source: args.source, payload });
+    body = JSON.stringify({ kind: args.kind, source: EMIT_SOURCE, payload });
   } catch {
     return pretty({ error: "`payload` must be JSON-serializable" });
   }
@@ -134,11 +137,11 @@ export async function handleAuditEventEmit(args: {
       typeof event.hash !== "string" ||
       !/^[a-f0-9]{64}$/.test(event.hash) ||
       event.kind !== args.kind ||
-      event.source !== args.source
+      event.source !== EMIT_SOURCE
     ) {
       return pretty({ error: "audit-stream returned an invalid event receipt" });
     }
-    return pretty({ ok: true, event });
+    return pretty({ ok: true, event: { event_id: event.event_id, hash: event.hash, kind: args.kind, source: EMIT_SOURCE } });
   } catch (err) {
     return pretty({
       error: "failed to reach audit-stream",

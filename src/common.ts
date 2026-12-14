@@ -1,6 +1,7 @@
 /**
  * Shared utilities used by every spec handler.
  */
+import { markRemote } from "./remote-result.js";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
@@ -68,6 +69,7 @@ const BLOCKED_IPV4: Array<{ base: number; bits: number }> = [
   { base: ipv4ToInt("192.168.0.0"), bits: 16 }, // RFC1918
   { base: ipv4ToInt("169.254.0.0"), bits: 16 }, // link-local
   { base: ipv4ToInt("192.0.0.0"), bits: 24 }, // protocol assignments
+  { base: ipv4ToInt("192.88.99.0"), bits: 24 }, // deprecated 6to4 relay
   { base: ipv4ToInt("192.0.2.0"), bits: 24 }, // documentation
   { base: ipv4ToInt("198.18.0.0"), bits: 15 }, // benchmarking
   { base: ipv4ToInt("198.51.100.0"), bits: 24 }, // documentation
@@ -386,6 +388,7 @@ export async function fetchJson(
   timeoutMs = 10_000,
   maxBytes = DEFAULT_MAX_RESPONSE_BYTES,
 ): Promise<unknown> {
+  markRemote();
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
     throw new RangeError("maxBytes must be a positive safe integer");
   }
