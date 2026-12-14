@@ -2,8 +2,9 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.12.0] - 2026-12-13
 
+- Check the npm CLI archive against its pinned SHA-512 before use in the release workflow.
 - Enforce the advertised JSON Schemas before dispatch and validate unsigned Claims Cards before hashing.
 - Network-backed MCP results carry a trust label and data envelope or a bounded omission summary. Consumers must read the new envelope.
 - Writes require explicit operator opt-in through `AUDIT_STREAM_ALLOW_EMIT=true` and use the fixed source `mcp-kinetic-gain`. Keep per-call approvals enabled in the client.
