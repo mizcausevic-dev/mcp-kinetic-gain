@@ -190,7 +190,7 @@ Running `mcp-kinetic-gain` with **no arguments** still launches the stdio MCP se
 - **One Claude Desktop config entry** instead of five
 - **Cross-spec workflows are atomic** - an agent can `agent_card_tool_disclosure` to find a Tool Card URI, then call `tool_card_inspect` on that URI in the same conversation, all through one server
 - **Shared schemas + utilities** keep the implementation cohesive
-- **Deprecation path** - if [mcp-aeo-server](https://github.com/mizcausevic-dev/mcp-aeo-server) (the AEO-only predecessor) gets retired, the AEO tools live on here with the same names and contracts
+- **Deprecation path** - if the AEO-only predecessor server is retired, the AEO tools live on here with the same names and contracts
 
 ## Architecture
 
@@ -279,7 +279,7 @@ npm run build
 **Suite hub:** [suite.kineticgain.com](https://suite.kineticgain.com/)
 **Companion visualizer:** [kinetic-gain-visualizer](https://github.com/mizcausevic-dev/kinetic-gain-visualizer)
 **Red-team bench:** [prompt-injection-bench](https://github.com/mizcausevic-dev/prompt-injection-bench)
-**Reference library:** [kgp-verify](https://github.com/mizcausevic-dev/kgp-verify) (npm `kinetic-gain-protocol`, zero-dep MIT hash/sign/verify for KGP)
+**Reference library:** [kinetic-gain-protocol on npm](https://www.npmjs.com/package/kinetic-gain-protocol) (zero-dep MIT hash/sign/verify for KGP)
 
 ---
 
