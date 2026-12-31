@@ -204,3 +204,89 @@ describe("tutor subject scope", () => {
     expect(JSON.parse(remoteResult(hostile, "tutor_card_subject_check")).data.reason).toBeUndefined();
   });
 });
+
+describe("DefenseTech checks do not pass what they did not check", () => {
+  const invariants = async (event: object) => (await call("defensetech_audit_event_check_invariants", { event })).out;
+
+  it("returns null when no invariant applied", async () => {
+    for (const event of [{}, { kind: "other", resource: { cui_categorization: "PUBLIC", export_control_status: "EAR-99" } }]) {
+      const out = await invariants(event);
+      expect(out).toMatchObject({ ok: null, errors: [], passed: [] });
+      expect(out.not_evaluated).toHaveLength(3);
+      expect(out.reason).toBeTruthy();
+    }
+  });
+  it("lists what it skipped next to what it passed", async () => {
+    const out = await invariants({ resource: { export_control_status: "ITAR" }, agent: { human_user_us_person_status: "US-PERSON-VERIFIED" } });
+    expect(out.ok).toBe(true);
+    expect(out.passed).toHaveLength(1);
+    expect(out.not_evaluated).toHaveLength(2);
+    expect(out.not_evaluated[0]).toMatch(/cui_categorization is missing/);
+  });
+  it.each(["DFARS.cyber-incident-flagged", "defensetech.dfars.cyber_incident_flagged", "defensetech.dfars.cyber-incident-flaged"])(
+    "reports the misspelled kind %s", async (kind) => {
+      const out = await invariants({ kind });
+      expect(out.ok).toBe(false);
+      expect(out.errors[0]).toMatch(/did you mean defensetech\.dfars\.cyber-incident-flagged/);
+    });
+  it("says how far over the deadline a one-second miss is", async () => {
+    const out = await invariants({
+      kind: "defensetech.dfars.cyber-incident-flagged", discovered_at: "2026-01-01T00:00:00Z",
+      dfars_cyber_incident_report_ref: { filed_at: "2026-01-04T00:00:01Z" },
+    });
+    expect(out.errors[0]).toMatch(/1 second after the deadline/);
+  });
+  it.each([
+    [{ statement_letter: "Z", applied_at: "2026-01-01" }, false], [{ statement_letter: "C", applied_at: "soon" }, false],
+    [{ statement_letter: "C", applied_at: "2026-02-30" }, false], [{ statement_letter: "C", applied_at: "2026-01-01" }, true],
+    [{ statement_letter: "A", applied_at: "2026-01-01T00:00:00Z" }, true],
+  ])("distribution statement %j", async (distribution_statement, ok) => {
+    const args = { cui_categorization: "CUI-SPECIFIED", distribution_statement };
+    expect((await call("defensetech_check_cui_distribution_statement", args)).out.ok).toBe(ok);
+  });
+
+  const best = async (description: string) =>
+    (await call("defensetech_incident_classify_event_type", { description })).out.best_match;
+  it.each([
+    ["CUI marking failure", "cui-marking-failure"], ["CUI marking failures", "cui-marking-failure"],
+    ["EAR license mismatch", "ear-license-mismatch"], ["ITAR license mismatch", "itar-license-mismatch"],
+    ["license mismatch", null], ["license", null],
+  ])("classifies %s", async (text, type) => {
+    expect(await best(text)).toBe(type);
+  });
+
+  const summary = async (bundle: unknown) => (await call("defensetech_summarize_cmmc_evidence_bundle", { bundle })).out;
+  it("does not pass an empty bundle", async () => {
+    const out = await summary({});
+    expect(out.invariant_checks).toEqual({ no_orphan_failures: null, sprs_evidence_present_if_7019_or_7020: null });
+    expect(out.not_evaluated).toHaveLength(2);
+  });
+  it("reports outcomes and clauses it does not know", async () => {
+    const out = await summary({
+      assessment: { dfars_clauses_in_scope: ["DFARS 252.204-7019", "dfars-252-204-7012"] },
+      evidence: [{ outcome: "not_satisfied" }, { outcome: "satisfied" }, null, { control_family: "x" }],
+    });
+    expect(out.invariant_checks).toEqual({ no_orphan_failures: null, sprs_evidence_present_if_7019_or_7020: null });
+    expect(out.unrecognized_outcomes).toEqual(["not_satisfied"]);
+    expect(out.unrecognized_clauses).toEqual(["DFARS 252.204-7019"]);
+    expect(out.not_evaluated.join(" ")).toMatch(/2 evidence items without an outcome/);
+  });
+  it("still fails on a definite gap next to unknown values", async () => {
+    const out = await summary({
+      assessment: { dfars_clauses_in_scope: ["dfars-252-204-7020", "x"] },
+      evidence: [{ outcome: "not-satisfied", poam_ref: " " }, { outcome: "odd" }],
+    });
+    expect(out.invariant_checks).toEqual({ no_orphan_failures: false, sprs_evidence_present_if_7019_or_7020: false });
+  });
+  it("passes a complete bundle and leaves SPRS out when no clause needs it", async () => {
+    const evidence = [{ outcome: "not-satisfied", poam_ref: "P-1" }, { outcome: "satisfied", control_family: "cmmc-sprs-scoring" }];
+    expect((await summary({ assessment: { dfars_clauses_in_scope: ["dfars-252-204-7019"] }, evidence })).invariant_checks)
+      .toEqual({ no_orphan_failures: true, sprs_evidence_present_if_7019_or_7020: true });
+    expect((await summary({ assessment: { dfars_clauses_in_scope: ["dfars-252-204-7012"] }, evidence })).invariant_checks)
+      .toEqual({ no_orphan_failures: true, sprs_evidence_present_if_7019_or_7020: null });
+  });
+  it("survives a clause list that is not a list", async () => {
+    expect((await summary({ assessment: { dfars_clauses_in_scope: "dfars-252-204-7019" }, evidence: [] })).invariant_checks
+      .sprs_evidence_present_if_7019_or_7020).toBeNull();
+  });
+});

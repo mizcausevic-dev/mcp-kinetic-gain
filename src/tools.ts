@@ -932,7 +932,7 @@ const descriptors = [
   {
     name: "defensetech_audit_event_check_invariants",
     description:
-      "Run three deterministic DefenseTech event checks: CUI distribution-statement presence, ITAR status with tokenized license for an authorized foreign person, and a 72-hour discovery-to-filing interval. The last check requires event.discovered_at; event.timestamp is not a substitute. Returns ok + errors + passed, not a legal compliance determination.",
+      "Run three deterministic DefenseTech event checks: CUI distribution-statement presence, ITAR status with tokenized license for an authorized foreign person, and a 72-hour discovery-to-filing interval. The last check requires event.discovered_at; event.timestamp is not a substitute. Returns ok + errors + passed + not_evaluated. ok is null when no check applied, for example on an empty event. Not a legal compliance determination.",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -957,7 +957,7 @@ const descriptors = [
   {
     name: "defensetech_check_cui_distribution_statement",
     description:
-      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false. An unrecognized tier, or a statement without statement_letter and applied_at, reports ok=false.",
+      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false. An unrecognized tier, or a statement without a statement_letter from A to F and an ISO applied_at, reports ok=false.",
     inputSchema: {
       type: "object",
       required: ["cui_categorization"],
@@ -986,7 +986,7 @@ const descriptors = [
   {
     name: "defensetech_incident_classify_event_type",
     description:
-      "Given a freeform description of a defense-AI incident, classify it into one of the 22 DefenseTech Incident Card event_type values (DFARS cyber / CUI spillage / ITAR violation / foreign-person breach / classified misuse / NISPOM insider-threat / CMMC POA&M / AI-tool supply-chain / etc.). Returns top 3 candidates with token-match scoring.",
+      "Given a freeform description of a defense-AI incident, classify it into one of the 22 DefenseTech Incident Card event_type values (DFARS cyber / CUI spillage / ITAR violation / foreign-person breach / classified misuse / NISPOM insider-threat / CMMC POA&M / AI-tool supply-chain / etc.). Returns top 3 candidates with token-match scoring. best_match is null on a tie.",
     inputSchema: {
       type: "object",
       required: ["description"],
@@ -997,7 +997,7 @@ const descriptors = [
   {
     name: "defensetech_summarize_cmmc_evidence_bundle",
     description:
-      "Summarize a CMMC L2/L3 readiness evidence bundle: target level, assessment mode, evidence count, family coverage count, outcome distribution, orphan-failure count (not-satisfied without poam_ref), SPRS evidence presence, and quick invariant checks for POA&M traceability + SPRS-when-7019/7020-in-scope.",
+      "Summarize a CMMC L2/L3 readiness evidence bundle: target level, assessment mode, evidence count, family coverage count, outcome distribution, orphan-failure count (not-satisfied without poam_ref), SPRS evidence presence, and quick invariant checks for POA&M traceability + SPRS-when-7019/7020-in-scope. A check that could not be evaluated is null, with the reason in not_evaluated; unknown outcomes and clauses are listed.",
     inputSchema: {
       type: "object",
       required: ["bundle"],

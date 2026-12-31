@@ -73,9 +73,9 @@ describe("coverage: defensetech_vault_resolve_3axis", () => {
 });
 
 describe("coverage: defensetech_audit_event_check_invariants", () => {
-  it("passes a clean event (all invariants N/A)", async () => {
+  it("gives no verdict for an event no invariant applies to", async () => {
     const out = await call("defensetech_audit_event_check_invariants", { event: {} });
-    expect(out.ok).toBe(true);
+    expect(out.ok).toBeNull();
     expect(out.errors).toEqual([]);
   });
 

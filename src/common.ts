@@ -562,6 +562,28 @@ export function parseInstant(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
+/** An ISO date (2026-01-31) or a date-time with an offset. */
+export function isDateOrInstant(value: unknown): boolean {
+  return typeof value === "string" && (parseInstant(value) !== null || parseInstant(value + "T00:00:00Z") !== null);
+}
+
+/** Letters and digits only, for spotting a different case or separator. */
+export const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Whether `a` becomes `b` with at most `max` single-character edits. */
+export function withinEdits(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length]! <= max;
+}
+
 /** Origin for a well-known URL: HTTPS scheme, host and port only. */
 export function wellKnownOrigin(origin: string): string {
   let parsed: URL;
