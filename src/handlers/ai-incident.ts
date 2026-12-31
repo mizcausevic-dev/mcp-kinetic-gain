@@ -1,5 +1,6 @@
 import {
   aiIncidentCardSchema,
+  coverageOf,
   aiIncidentIndexSchema,
   type AiIncidentCard,
   type AiIncidentIndex,
@@ -43,6 +44,7 @@ export async function handleIncidentValidate(args: { document_json: string }): P
     const card = aiIncidentCardSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(aiIncidentCardSchema),
       incident_id: card.incident.id,
       severity: card.incident.severity,
       status: card.incident.status,
@@ -52,7 +54,7 @@ export async function handleIncidentValidate(args: { document_json: string }): P
       permanent_fix: card.mitigation.permanent_fix,
     });
   } catch (err) {
-    return pretty({ valid: false, reason: err instanceof Error ? err.message : String(err) });
+    return pretty({ valid: false, coverage: coverageOf(aiIncidentCardSchema), reason: err instanceof Error ? err.message : String(err) });
   }
 }
 

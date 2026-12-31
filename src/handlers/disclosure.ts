@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   studentDisclosureSchema,
+  coverageOf,
   type StudentDisclosure,
 } from "../schemas.js";
 import { canonicalSha256, errorJson, pretty } from "../common.js";
@@ -23,6 +24,7 @@ export async function handleDisclosureValidate(args: {
     const doc = loadDisclosure(args.document_json);
     return pretty({
       valid: true,
+      coverage: coverageOf(studentDisclosureSchema),
       disclosure_id: doc.disclosure_id,
       ai_used: doc.ai_used,
       assistance_extent: doc.assistance_extent ?? null,
@@ -31,6 +33,7 @@ export async function handleDisclosureValidate(args: {
   } catch (err) {
     return pretty({
       valid: false,
+      coverage: coverageOf(studentDisclosureSchema),
       reason: err instanceof Error ? err.message : String(err),
     });
   }

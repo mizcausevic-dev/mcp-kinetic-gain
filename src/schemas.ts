@@ -1,14 +1,162 @@
 /**
- * Minimal zod schemas for each Kinetic Gain Protocol Suite spec.
- * Only the fields we actually use in handlers are validated strictly;
- * unknown fields are tolerated (specs may add fields in minor versions).
+ * Validators for the twelve Kinetic Gain Protocol Suite specs.
+ *
+ * Specs with a public repository (AEO, Prompt Provenance, Agent Card, AI
+ * Evidence, AI Incident Card) are checked in full: the JSON Schema that the
+ * repository publishes (published-schemas.ts) runs under Ajv and decides the
+ * verdict. Their zod objects, named *Shape, only supply TypeScript types.
+ *
+ * The other seven are partial zod checks: required fields and selected rules.
+ * Unknown fields may be tolerated and formats may go unchecked. `coverageOf`
+ * tells callers which kind a validator is.
  */
+import type { ErrorObject, ValidateFunction } from "ajv";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import addFormatsModule from "ajv-formats";
 import { z } from "zod";
+
+import { parseInstant } from "./common.js";
+import { publishedSchemas } from "./published-schemas.js";
+
+type JsonSchema = Record<string, unknown>;
+
+/**
+ * How much of a specification a validator checks. "partial" covers required
+ * fields and selected rules only, for specs whose JSON Schema is not public.
+ */
+export type Coverage = "published schema" | "partial";
+const publishedValidators = new WeakSet<object>();
+
+export function coverageOf(schema: object): Coverage {
+  return publishedValidators.has(schema) ? "published schema" : "partial";
+}
+
+type Rules<T> = (doc: T, ctx: z.RefinementCtx) => void;
+
+// ajv-formats is CommonJS; NodeNext exposes its function on `.default`.
+const addFormats = addFormatsModule.default;
+
+// A hostile document can break thousands of constraints at once. Report enough
+// to act on without echoing a response proportional to the input.
+const MAX_ISSUES = 100;
+
+// Ajv's allErrors mode re-copies its error list for every invalid array item,
+// so its cost is quadratic. Larger documents stop at the first error.
+const MAX_NODES_FOR_ALL_ERRORS = 5_000;
+
+/** Text that is equal for two JSON values exactly when the values are equal. */
+function uniqueKey(value: unknown): string {
+  return JSON.stringify(value, (_key, node: unknown) =>
+    node && typeof node === "object" && !Array.isArray(node)
+      ? Object.fromEntries(Object.entries(node).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : node,
+  );
+}
+
+function hasMoreNodesThan(limit: number, doc: unknown): boolean {
+  const pending = [doc];
+  let nodes = 0;
+  while (pending.length > 0) {
+    if (++nodes + pending.length > limit) return true;
+    const value = pending.pop();
+    if (typeof value === "object" && value !== null) {
+      for (const child of Object.values(value)) pending.push(child);
+    }
+  }
+  return false;
+}
+
+function compile(schema: JsonSchema, allErrors: boolean): ValidateFunction {
+  const ajv = new Ajv2020({
+    allErrors,
+    strict: true,
+    strictRequired: false,
+    strictTypes: false,
+  });
+  addFormats(ajv);
+  // Ajv compares items pairwise unless their type is declared inline, which
+  // lets a 1 MB fetched array block the process for minutes. Same semantics,
+  // linear time.
+  ajv.removeKeyword("uniqueItems");
+  ajv.addKeyword({
+    keyword: "uniqueItems",
+    type: "array",
+    schemaType: "boolean",
+    error: { message: "must not contain duplicate items" },
+    validate: (unique: boolean, items: unknown[]) =>
+      !unique || new Set(items.map(uniqueKey)).size === items.length,
+  });
+  return ajv.compile(schema);
+}
+
+/** Ajv's JSON Pointer as a zod path, with array positions as numbers. */
+function issuePath(error: ErrorObject, doc: unknown): Array<string | number> {
+  const path: Array<string | number> = [];
+  let parent = doc;
+  for (const token of error.instancePath.split("/").slice(1)) {
+    const key = token.replace(/~1/g, "/").replace(/~0/g, "~");
+    path.push(Array.isArray(parent) ? Number(key) : key);
+    parent = (parent as Record<string, unknown> | undefined)?.[key];
+  }
+  if (error.keyword === "required") path.push(String(error.params.missingProperty));
+  return path;
+}
+
+function issueMessage({ keyword, params, message }: ErrorObject): string {
+  switch (keyword) {
+    case "required":
+      return "is required";
+    case "additionalProperties":
+      return `unrecognized key ${JSON.stringify(params.additionalProperty)}`;
+    case "const":
+      return `must be ${JSON.stringify(params.allowedValue)}`;
+    case "enum":
+      return `must be one of ${(params.allowedValues as unknown[]).map((v) => JSON.stringify(v)).join(", ")}`;
+    default:
+      return message ?? `fails ${keyword}`;
+  }
+}
+
+/**
+ * A zod schema whose verdict is the published JSON Schema plus `rules`. The
+ * parsed value is the input itself, so valid fields are never dropped.
+ */
+function published<T>(schema: JsonSchema, rules?: Rules<T>) {
+  let verdict: ValidateFunction | undefined;
+  let report: ValidateFunction | undefined;
+  const schemaWithRules = z.custom<T>().superRefine((doc, ctx) => {
+    verdict ??= compile(schema, false);
+    let errors: ErrorObject[] = [];
+    if (!verdict(doc)) {
+      errors = verdict.errors ?? [];
+      if (!hasMoreNodesThan(MAX_NODES_FOR_ALL_ERRORS, doc)) {
+        report ??= compile(schema, true);
+        report(doc);
+        errors = report.errors ?? errors;
+      }
+    }
+
+    // The rules read fields freely, so they need a well-formed document. Errors
+    // from the root `allOf` conditionals leave the structure intact.
+    if (errors.every((error) => error.schemaPath.startsWith("#/allOf/"))) rules?.(doc, ctx);
+
+    // "if" only restates that a branch failed; the branch's own error is listed.
+    const reportable = errors.filter((error) => error.keyword !== "if");
+    for (const error of reportable.slice(0, MAX_ISSUES)) {
+      ctx.addIssue({ code: "custom", path: issuePath(error, doc), message: issueMessage(error) });
+    }
+    if (reportable.length > MAX_ISSUES) {
+      ctx.addIssue({ code: "custom", message: `${reportable.length - MAX_ISSUES} more schema errors not shown` });
+    }
+  });
+  publishedValidators.add(schemaWithRules);
+  return schemaWithRules;
+}
 
 // ----------------------------------------------------------------------------
 // AEO Protocol
 // ----------------------------------------------------------------------------
-export const aeoDocumentSchema = z.object({
+const aeoShape = z.object({
   aeo_version: z.string(),
   entity: z.object({
     id: z.string(),
@@ -52,12 +200,14 @@ export const aeoDocumentSchema = z.object({
     })
     .optional(),
 });
-export type AeoDocument = z.infer<typeof aeoDocumentSchema>;
+export type AeoDocument = z.infer<typeof aeoShape>;
+
+export const aeoDocumentSchema = published<AeoDocument>(publishedSchemas.aeo);
 
 // ----------------------------------------------------------------------------
 // Prompt Provenance
 // ----------------------------------------------------------------------------
-export const promptProvenanceSchema = z.object({
+const promptProvenanceShape = z.object({
   provenance_version: z.string(),
   prompt: z.object({
     id: z.string(),
@@ -109,12 +259,14 @@ export const promptProvenanceSchema = z.object({
     })
     .optional(),
 });
-export type PromptProvenance = z.infer<typeof promptProvenanceSchema>;
+export type PromptProvenance = z.infer<typeof promptProvenanceShape>;
+
+export const promptProvenanceSchema = published<PromptProvenance>(publishedSchemas.promptProvenance);
 
 // ----------------------------------------------------------------------------
 // Agent Card
 // ----------------------------------------------------------------------------
-export const agentCardSchema = z.object({
+const agentCardShape = z.object({
   agent_card_version: z.string(),
   agent: z.object({
     id: z.string(),
@@ -177,12 +329,14 @@ export const agentCardSchema = z.object({
     incident_response_uri: z.string().optional(),
   }),
 });
-export type AgentCard = z.infer<typeof agentCardSchema>;
+export type AgentCard = z.infer<typeof agentCardShape>;
+
+export const agentCardSchema = published<AgentCard>(publishedSchemas.agentCard);
 
 // ----------------------------------------------------------------------------
 // AI Evidence Format
 // ----------------------------------------------------------------------------
-export const aiEvidenceSchema = z.object({
+const aiEvidenceShape = z.object({
   evidence_version: z.string(),
   evidence_id: z.string(),
   claim_text: z.string(),
@@ -210,7 +364,9 @@ export const aiEvidenceSchema = z.object({
   }),
   synthesis_role: z.enum(["supporting", "contradicting", "partial", "background"]),
 });
-export type AiEvidence = z.infer<typeof aiEvidenceSchema>;
+export type AiEvidence = z.infer<typeof aiEvidenceShape>;
+
+export const aiEvidenceSchema = published<AiEvidence>(publishedSchemas.aiEvidence);
 
 // ----------------------------------------------------------------------------
 // MCP Tool Card
@@ -670,10 +826,16 @@ export const classroomAupSchema = z
         message: "assistance_extent_max=none forbids any permitted_roles (must be empty)",
       });
     }
-    // Effective window
-    if (doc.expires_at && doc.expires_at <= doc.effective_at) {
+    // Effective window, compared as instants: offsets may differ.
+    const starts = parseInstant(doc.effective_at);
+    const ends = doc.expires_at === undefined ? undefined : parseInstant(doc.expires_at);
+    const message = "must be an ISO date-time with an offset, e.g. 2026-09-01T00:00:00Z";
+    if (starts === null) ctx.addIssue({ code: "custom", path: ["effective_at"], message });
+    if (ends === null) ctx.addIssue({ code: "custom", path: ["expires_at"], message });
+    if (starts !== null && typeof ends === "number" && ends <= starts) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
+        path: ["expires_at"],
         message: "expires_at must be strictly after effective_at",
       });
     }
@@ -875,7 +1037,7 @@ export type ClinicalAiCard = z.infer<typeof clinicalAiCardSchema>;
 // ----------------------------------------------------------------------------
 // AI Incident Card (cross-cutting)
 // ----------------------------------------------------------------------------
-export const aiIncidentCardSchema = z
+const aiIncidentCardShape = z
   .object({
     incident_card_version: z.string(),
     incident: z.object({
@@ -968,49 +1130,52 @@ export const aiIncidentCardSchema = z
       number: z.number().int().min(1),
       change_summary: z.string(),
     }).optional(),
+    aviation_profile: z.record(z.string(), z.unknown()).optional(),
   })
-  .strict()
-  .superRefine((doc, ctx) => {
-    // Resolved requires resolved_at
-    if (doc.incident.status === "resolved" && !doc.incident.resolved_at) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "status=resolved requires resolved_at",
-      });
-    }
-    // Withdrawn requires withdrawal block
-    if (doc.incident.status === "withdrawn" && !doc.withdrawal) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "status=withdrawn requires withdrawal block",
-      });
-    }
-    // Regulatory filings require URIs
-    if (doc.regulatory?.reported_to && doc.regulatory.reported_to.length > 0) {
-      if (!doc.regulatory.regulatory_filing_uris || doc.regulatory.regulatory_filing_uris.length === 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "non-empty regulatory.reported_to requires non-empty regulatory_filing_uris",
-        });
-      }
-    }
-    // root_cause=other requires text
-    if (doc.root_cause.category === "other" && !doc.root_cause.category_other_text) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "root_cause.category=other requires category_other_text",
-      });
-    }
-    // categories contains "other" requires top-level text
-    if (doc.incident.categories.includes("other") && !doc.categories_other_text) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "incident.categories containing 'other' requires top-level categories_other_text",
-      });
-    }
-  });
+  .strict();
+export type AiIncidentCard = z.infer<typeof aiIncidentCardShape>;
 
-export type AiIncidentCard = z.infer<typeof aiIncidentCardSchema>;
+function aiIncidentCardRules(doc: AiIncidentCard, ctx: z.RefinementCtx): void {
+  // Resolved requires resolved_at
+  if (doc.incident.status === "resolved" && !doc.incident.resolved_at) {
+    ctx.addIssue({
+      code: "custom",
+      message: "status=resolved requires resolved_at",
+    });
+  }
+  // Withdrawn requires withdrawal block
+  if (doc.incident.status === "withdrawn" && !doc.withdrawal) {
+    ctx.addIssue({
+      code: "custom",
+      message: "status=withdrawn requires withdrawal block",
+    });
+  }
+  // Regulatory filings require URIs
+  if (doc.regulatory?.reported_to && doc.regulatory.reported_to.length > 0) {
+    if (!doc.regulatory.regulatory_filing_uris || doc.regulatory.regulatory_filing_uris.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "non-empty regulatory.reported_to requires non-empty regulatory_filing_uris",
+      });
+    }
+  }
+  // root_cause=other requires text
+  if (doc.root_cause.category === "other" && !doc.root_cause.category_other_text) {
+    ctx.addIssue({
+      code: "custom",
+      message: "root_cause.category=other requires category_other_text",
+    });
+  }
+  // categories contains "other" requires top-level text
+  if (doc.incident.categories.includes("other") && !doc.categories_other_text) {
+    ctx.addIssue({
+      code: "custom",
+      message: "incident.categories containing 'other' requires top-level categories_other_text",
+    });
+  }
+}
+
+export const aiIncidentCardSchema = published<AiIncidentCard>(publishedSchemas.aiIncidentCard, aiIncidentCardRules);
 
 // Index format at /.well-known/ai-incidents.json — array of compact entries.
 export const aiIncidentIndexSchema = z.array(
@@ -1181,7 +1346,7 @@ export type DecisionCard = z.infer<typeof decisionCardSchema>;
 // is `claims_card_version` (distinct from decision_card_version). Mirrors
 // github.com/mizcausevic-dev/ai-claims-decision-card-spec v0.1.
 // ---------------------------------------------------------------------------
-export const claimsCardSchema = z.object({
+const claimsCardObject = z.object({
   claims_card_version: z.literal("0.1"),
   claim: z.object({
     claim_id: z.string().min(1),
@@ -1235,9 +1400,31 @@ export const claimsCardSchema = z.object({
     signing_key_id: z.string().min(1),
     signed_at: z.string(),
     chain_index: z.number().int().min(0),
-    prev_card_hash: z.string().length(64).nullable(),
+    prev_card_hash: z.string().regex(/^[a-f0-9]{64}$/, "must be 64 lowercase hex characters").nullable(),
   }),
   disclaimer: z.string().min(20),
 });
 
+// The first card in a chain has index 0 and no predecessor; every later card has one.
+function claimsChainRule(
+  { attestation }: { attestation: { chain_index: number; prev_card_hash: string | null } },
+  ctx: z.RefinementCtx,
+): void {
+  if ((attestation.chain_index === 0) !== (attestation.prev_card_hash === null)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["attestation", "prev_card_hash"],
+      message: attestation.chain_index === 0
+        ? "must be null when chain_index is 0"
+        : "must be the preceding card_hash when chain_index is greater than 0",
+    });
+  }
+}
+
+export const claimsCardSchema = claimsCardObject.superRefine(claimsChainRule);
 export type ClaimsCard = z.infer<typeof claimsCardSchema>;
+
+/** A card before signing: card_hash and signature do not exist yet. */
+export const unsignedClaimsCardSchema = claimsCardObject
+  .extend({ attestation: claimsCardObject.shape.attestation.omit({ card_hash: true, signature: true }) })
+  .superRefine(claimsChainRule);

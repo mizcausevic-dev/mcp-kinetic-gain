@@ -17,7 +17,7 @@
 import { createHash } from "node:crypto";
 
 import { canonicalJson, pretty, unsafeNumberReason } from "../common.js";
-import { claimsCardSchema } from "../schemas.js";
+import { claimsCardSchema, coverageOf, unsignedClaimsCardSchema } from "../schemas.js";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -32,11 +32,12 @@ export async function handleClaimsCardValidate(args: { document: AnyRecord }): P
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const path = issue?.path.join(".") || "document";
-    return pretty({ valid: false, reason: `${path}: ${issue?.message ?? "invalid Claims Decision Card"}` });
+    return pretty({ valid: false, coverage: coverageOf(claimsCardSchema), reason: `${path}: ${issue?.message ?? "invalid Claims Decision Card"}` });
   }
 
   return pretty({
     valid: true,
+    coverage: coverageOf(claimsCardSchema),
     claims_card_id: parsed.data.claim.claim_id,
     version: parsed.data.claims_card_version,
   });
@@ -71,16 +72,13 @@ export async function handleClaimsCardInspect(args: { document: AnyRecord }): Pr
 // claims_card_sign
 // ---------------------------------------------------------------------------
 // Hash and signature are outputs. Validate every other required field before hashing.
-const unsignedClaimsCard = claimsCardSchema.extend({
-  attestation: claimsCardSchema.shape.attestation.omit({ card_hash: true, signature: true }),
-});
-
+// The hash covers everything else in the card, chain fields included.
 export async function handleClaimsCardSign(args: { document: AnyRecord }): Promise<string> {
   const d = args?.document;
   if (d === null || typeof d !== "object" || Array.isArray(d)) {
     return pretty({ error: "`document` must be a JSON object" });
   }
-  if (!unsignedClaimsCard.safeParse(d).success) {
+  if (!unsignedClaimsCardSchema.safeParse(d).success) {
     return pretty({ error: "Invalid unsigned Claims Decision Card" });
   }
   // Deep-clone, then strip the attestation fields that are downstream of the hash.
@@ -128,7 +126,7 @@ export async function handleClaimsCardChain(args: {
     ...card,
     attestation: { ...kept, chain_index: prev_chain_index + 1, prev_card_hash },
   };
-  const check = unsignedClaimsCard.safeParse(chained);
+  const check = unsignedClaimsCardSchema.safeParse(chained);
   const issue = check.success ? undefined : check.error.issues[0];
 
   return pretty({

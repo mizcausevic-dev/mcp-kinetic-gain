@@ -1,5 +1,6 @@
 import {
   classroomAupSchema,
+  coverageOf,
   studentDisclosureSchema,
   type ClassroomAup,
   type StudentDisclosure,
@@ -179,6 +180,7 @@ export async function handleClassroomAupValidate(args: {
     const aup = classroomAupSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(classroomAupSchema),
       policy_id: aup.policy_id,
       policy_name: aup.policy_name,
       version: aup.version,
@@ -189,6 +191,7 @@ export async function handleClassroomAupValidate(args: {
   } catch (err) {
     return pretty({
       valid: false,
+      coverage: coverageOf(classroomAupSchema),
       reason: err instanceof Error ? err.message : String(err),
     });
   }

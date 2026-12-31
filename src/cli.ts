@@ -4,7 +4,7 @@
  * When invoked with subcommand args, the binary acts as a Suite JSON validator
  * instead of an MCP stdio server. The version field on each input document
  * decides which Kinetic Gain Protocol Suite spec it belongs to; the matching
- * zod schema validates it.
+ * validator from schemas.ts checks it.
  *
  * Subcommands:
  *   validate <paths...>   Validate JSON file(s) or glob(s) against the 12 specs.
@@ -23,6 +23,7 @@ import {
   aiEvidenceSchema,
   aiIncidentCardSchema,
   claimsCardSchema,
+  coverageOf,
   classroomAupSchema,
   clinicalAiCardSchema,
   decisionCardSchema,
@@ -50,7 +51,7 @@ interface SpecMapping {
   schema: ZodTypeAny;
 }
 
-// Discriminator: top-level version field -> matching zod schema. The order is
+// Discriminator: top-level version field -> matching validator. The order is
 // only for human-friendly output; lookup is by field name.
 const SPECS: SpecMapping[] = [
   { key: "aeo",                versionField: "aeo_version",              displayName: "AEO Protocol",            schema: aeoDocumentSchema },
@@ -190,6 +191,11 @@ EXAMPLES
   mcp-kinetic-gain validate ".well-known/**/*.json"
   mcp-kinetic-gain validate cards/clinical-ai.json cards/incident-*.json
 
+COVERAGE
+  AEO, Prompt Provenance, Agent Card, AI Evidence and AI Incident Card files are
+  checked against the published JSON Schema. The other seven specs get a partial
+  check, marked "(partial check)": required fields and selected rules only.
+
 EXIT CODES
   0   Every matched file passed validation
   1   At least one file failed validation or parsing, or a path matched no file
@@ -248,7 +254,8 @@ export async function runValidate(patterns: string[]): Promise<number> {
       result.status === "unrecognized"  ? "SKIP" :
       result.status === "parse-error"   ? "PARSE-ERROR" :
                                           "CONFIG-ERROR";
-    const specLabel = result.spec ? ` [${result.spec.displayName}]` : "";
+    const partial = result.status === "pass" && result.spec && coverageOf(result.spec.schema) === "partial";
+    const specLabel = result.spec ? ` [${result.spec.displayName}]${partial ? " (partial check)" : ""}` : "";
     process.stdout.write(`  ${tag.padEnd(13)} ${plain(result.file)}${specLabel}\n`);
 
     if (result.status === "fail" && result.errors) {

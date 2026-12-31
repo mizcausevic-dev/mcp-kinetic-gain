@@ -1,4 +1,4 @@
-import { tutorCardDisclosureSchema, tutorCardSchema, type TutorCard } from "../schemas.js";
+import { coverageOf, tutorCardDisclosureSchema, tutorCardSchema, type TutorCard } from "../schemas.js";
 import { errorJson, fetchJson, pretty } from "../common.js";
 import { isIP } from "node:net";
 
@@ -113,6 +113,7 @@ export async function handleTutorCardValidate(args: {
     const card = tutorCardSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(tutorCardSchema),
       tutor_id: card.tutor.id,
       version: card.tutor.version,
       coppa_check: checkCoppa(card),
@@ -120,6 +121,7 @@ export async function handleTutorCardValidate(args: {
   } catch (err) {
     return pretty({
       valid: false,
+      coverage: coverageOf(tutorCardSchema),
       reason: err instanceof Error ? err.message : String(err),
     });
   }

@@ -1,4 +1,4 @@
-import { agentCardSchema } from "../schemas.js";
+import { agentCardSchema, coverageOf } from "../schemas.js";
 import { errorJson, fetchJson, pretty, wellKnownOrigin } from "../common.js";
 
 export function agentCardWellKnownUrl(origin: string, agent_id: string): string {
@@ -68,8 +68,8 @@ export async function handleAgentCardValidate(args: {
 }): Promise<string> {
   try {
     const doc = agentCardSchema.parse(JSON.parse(args.document_json));
-    return pretty({ valid: true, agent_id: doc.agent.id, version: doc.agent.version });
+    return pretty({ valid: true, coverage: coverageOf(agentCardSchema), agent_id: doc.agent.id, version: doc.agent.version });
   } catch (err) {
-    return pretty({ valid: false, reason: err instanceof Error ? err.message : String(err) });
+    return pretty({ valid: false, coverage: coverageOf(agentCardSchema), reason: err instanceof Error ? err.message : String(err) });
   }
 }

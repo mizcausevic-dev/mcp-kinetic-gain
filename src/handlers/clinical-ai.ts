@@ -1,4 +1,4 @@
-import { clinicalAiCardSchema, type ClinicalAiCard } from "../schemas.js";
+import { clinicalAiCardSchema, coverageOf, type ClinicalAiCard } from "../schemas.js";
 import { fetchJson, pretty, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/clinical-ai/";
@@ -33,6 +33,7 @@ export async function handleClinicalAiValidate(args: { document_json: string }):
     const card = clinicalAiCardSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(clinicalAiCardSchema),
       system_id: card.system.id,
       system_version: card.system.version,
       fda_status: card.regulatory.fda_status,
@@ -41,7 +42,7 @@ export async function handleClinicalAiValidate(args: { document_json: string }):
       bias_audited: card.evidence.bias_audit_uri !== undefined,
     });
   } catch (err) {
-    return pretty({ valid: false, reason: err instanceof Error ? err.message : String(err) });
+    return pretty({ valid: false, coverage: coverageOf(clinicalAiCardSchema), reason: err instanceof Error ? err.message : String(err) });
   }
 }
 

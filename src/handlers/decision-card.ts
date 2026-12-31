@@ -1,4 +1,4 @@
-import { decisionCardSchema, type DecisionCard } from "../schemas.js";
+import { coverageOf, decisionCardSchema, type DecisionCard } from "../schemas.js";
 import { canonicalJsonSha256, fetchJson, pretty, unsafeNumberReason, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/decisions/";
@@ -33,6 +33,7 @@ export async function handleDecisionCardValidate(args: { document_json: string }
     const card = decisionCardSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(decisionCardSchema),
       decision_id: card.decision_id,
       status: card.decision.status,
       buyer: card.buyer.name,
@@ -45,7 +46,7 @@ export async function handleDecisionCardValidate(args: { document_json: string }
       is_public: card.publication?.is_public ?? false,
     });
   } catch (err) {
-    return pretty({ valid: false, reason: err instanceof Error ? err.message : String(err) });
+    return pretty({ valid: false, coverage: coverageOf(decisionCardSchema), reason: err instanceof Error ? err.message : String(err) });
   }
 }
 

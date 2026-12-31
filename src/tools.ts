@@ -72,7 +72,7 @@ const descriptors = [
   // --------------------------------------------------------------------------
   {
     name: "prompt_provenance_validate",
-    description: "Validate a Prompt Provenance JSON document against the v0.1 schema. Returns { valid, prompt_id, version } or { valid: false, reason }.",
+    description: "Validate a Prompt Provenance JSON document against the published v0.1 JSON Schema. Returns { valid, coverage, prompt_id, version } or { valid: false, coverage, reason }.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -146,7 +146,7 @@ const descriptors = [
   },
   {
     name: "agent_card_validate",
-    description: "Validate an Agent Card JSON document against the v0.1 schema.",
+    description: "Validate an Agent Card JSON document against the published v0.1 JSON Schema.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -160,7 +160,7 @@ const descriptors = [
   // --------------------------------------------------------------------------
   {
     name: "ai_evidence_validate",
-    description: "Validate an AI Evidence object against the v0.1 schema.",
+    description: "Validate an AI Evidence object against the published v0.1 JSON Schema.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -235,7 +235,7 @@ const descriptors = [
   },
   {
     name: "tool_card_validate",
-    description: "Validate an MCP Tool Card JSON document against the v0.1 schema.",
+    description: "Partial check of an MCP Tool Card: required fields and selected rules only, not the full specification.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -262,7 +262,7 @@ const descriptors = [
   },
   {
     name: "tutor_card_fetch",
-    description: "Fetch a Tutor Card from a URL. Returns the parsed, schema-validated JSON.",
+    description: "Fetch a Tutor Card from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -272,7 +272,7 @@ const descriptors = [
   },
   {
     name: "tutor_card_validate",
-    description: "Validate an AI Tutor Card JSON document against the v0.1 schema, including the COPPA conditional rule (age_range_min < 13 ⇒ coppa_compliant must be true).",
+    description: "Partial check of an AI Tutor Card: required fields and selected rules only, not the full specification. Includes the COPPA conditional rule (age_range_min < 13 ⇒ coppa_compliant must be true).",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -324,7 +324,7 @@ const descriptors = [
   // --------------------------------------------------------------------------
   {
     name: "disclosure_validate",
-    description: "Validate a Student AI Disclosure JSON document against the v0.1 schema. Enforces conditional rules (ai_used true requires tools/roles/extent/prompt_mode; ai_used false forbids them; prompt mode gates prompts presence).",
+    description: "Partial check of a Student AI Disclosure: required fields and selected rules only, not the full specification. Enforces conditional rules (ai_used true requires tools/roles/extent/prompt_mode; ai_used false forbids them; prompt mode gates prompts presence).",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -396,7 +396,7 @@ const descriptors = [
   },
   {
     name: "aup_fetch",
-    description: "Fetch a Classroom AI AUP from a URL. Returns the parsed, schema-validated JSON document.",
+    description: "Fetch a Classroom AI AUP from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -406,7 +406,7 @@ const descriptors = [
   },
   {
     name: "aup_validate",
-    description: "Validate a Classroom AI AUP JSON document against the v0.1 schema. Enforces conditional rules: course scope requires non-empty course_ids; assignment scope requires non-empty assignment_ids; assistance_extent_max=none forbids any permitted_roles; expires_at must follow effective_at; roles cannot be both permitted and prohibited.",
+    description: "Partial check of a Classroom AI AUP: required fields and selected rules only, not the full specification. Enforces conditional rules: course scope requires non-empty course_ids; assignment scope requires non-empty assignment_ids; assistance_extent_max=none forbids any permitted_roles; effective_at and expires_at must be ISO date-times with an offset, with expiry after the start; roles cannot be both permitted and prohibited.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -459,7 +459,7 @@ const descriptors = [
   },
   {
     name: "clinical_ai_fetch",
-    description: "Fetch a Clinical AI Card from a URL. Returns the parsed, schema-validated JSON document.",
+    description: "Fetch a Clinical AI Card from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -469,7 +469,7 @@ const descriptors = [
   },
   {
     name: "clinical_ai_validate",
-    description: "Validate a Clinical AI Card JSON document against the v0.1 schema. Enforces the headline rules: autonomy ⇔ medical device, SaMD completeness, FDA-clearance documentation, PHI ⇒ explicit HIPAA + BAA posture, and bias_audit_uri requirement for SaMD class II+ / autonomous / pre-authorization use.",
+    description: "Partial check of a Clinical AI Card: required fields and selected rules only, not the full specification. Enforces the headline rules: autonomy ⇔ medical device, SaMD completeness, FDA-clearance documentation, PHI ⇒ explicit HIPAA + BAA posture, and bias_audit_uri requirement for SaMD class II+ / autonomous / pre-authorization use.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -518,7 +518,7 @@ const descriptors = [
   },
   {
     name: "incident_validate",
-    description: "Validate an AI Incident Card JSON document against the v0.1 schema. Enforces conditional rules: status=resolved requires resolved_at; status=withdrawn requires withdrawal block; non-empty regulatory.reported_to requires non-empty regulatory_filing_uris; root_cause.category=other and categories containing 'other' both require the corresponding _other_text fields.",
+    description: "Validate an AI Incident Card JSON document against the published v0.1 JSON Schema. Enforces conditional rules: status=resolved requires resolved_at; status=withdrawn requires withdrawal block; non-empty regulatory.reported_to requires non-empty regulatory_filing_uris; root_cause.category=other and categories containing 'other' both require the corresponding _other_text fields.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -569,7 +569,7 @@ const descriptors = [
   },
   {
     name: "decision_card_fetch",
-    description: "Fetch an AI Procurement Decision Card from a URL. Returns the parsed, schema-validated JSON document.",
+    description: "Fetch an AI Procurement Decision Card from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -579,7 +579,7 @@ const descriptors = [
   },
   {
     name: "decision_card_validate",
-    description: "Validate an AI Procurement Decision Card JSON document against the v0.1 schema. Enforces conditional rules: status=approved-with-conditions and status=rejected-with-remediation require at least one entry in conditions; status=withdrawn requires a withdrawal block; publication.is_public=true requires publication_uri.",
+    description: "Partial check of an AI Procurement Decision Card: required fields and selected rules only, not the full specification. Enforces conditional rules: status=approved-with-conditions and status=rejected-with-remediation require at least one entry in conditions; status=withdrawn requires a withdrawal block; publication.is_public=true requires publication_uri.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -1022,7 +1022,7 @@ const descriptors = [
   {
     name: "claims_card_validate",
     description:
-      "Validate an AI Claims Decision Card against the bundled v0.1 structural schema, including required fields, enums, ranges, and attestation field shapes. Returns the first schema issue or { valid, claims_card_id, version }. This does not verify signatures, evidence authenticity, the coverage decision, or legal compliance.",
+      "Partial check of an AI Claims Decision Card: required fields and selected rules only, not the full specification. Covers enums, ranges, attestation field shapes, and that prev_card_hash is null exactly when chain_index is 0. Returns { valid, coverage, claims_card_id, version }, or the first issue. This does not verify signatures, evidence authenticity, the coverage decision, or legal compliance.",
     inputSchema: {
       type: "object",
       required: ["document"],
@@ -1048,7 +1048,7 @@ const descriptors = [
   {
     name: "claims_card_sign",
     description:
-      "Compute the canonical SHA-256 hash of an AI Claims Decision Card for ed25519 signing. Sorts object keys recursively and excludes attestation.card_hash + attestation.signature before hashing. Returns the 64-char lowercase hex card_hash; caller signs it offline.",
+      "Compute the canonical SHA-256 hash of an AI Claims Decision Card for ed25519 signing. Sorts object keys recursively. The hash covers the whole card except attestation.card_hash and attestation.signature, so the other attestation fields, including chain_index and prev_card_hash, are covered. Returns the 64-char lowercase hex card_hash; caller signs it offline.",
     inputSchema: {
       type: "object",
       required: ["document"],

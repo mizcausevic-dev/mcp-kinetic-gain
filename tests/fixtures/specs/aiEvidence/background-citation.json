@@ -1,0 +1,28 @@
+{
+  "evidence_version": "0.1",
+  "evidence_id": "ev-2026-05-12-c5a8f3",
+  "claim_text": "Alex Example authored the AEO Protocol.",
+  "source": {
+    "uri": "https://example-org.github.io/.well-known/aeo.json",
+    "type": "aeo_declaration",
+    "title": "AEO declaration for Alex Example",
+    "publisher": "example-org",
+    "fetched_at": "2026-05-12T03:47:00Z"
+  },
+  "span": {
+    "selector_type": "text_quote",
+    "selector_value": "authored-spec",
+    "exact_text": "{\"id\":\"authored-spec\",\"predicate\":\"aeo:authoredSpecification\",\"value\":\"AEO Protocol v0.1\",\"evidence\":[\"https://github.com/example-org/aeo-protocol-spec\"],\"valid_from\":\"2026-05-12\",\"confidence\":\"high\"}",
+    "surrounding_context": "The 'authored-spec' claim in the AEO declaration document at the entity's well-known URL."
+  },
+  "retrieval": {
+    "method": "direct_fetch",
+    "freshness_age_seconds": 30,
+    "retriever_id": "kinetic-rag-v3"
+  },
+  "verification": {
+    "content_hash": "sha256:d2349f4359539a35ed022f3f36df1b3d33181b051ee29ce9e8805771d78358dc"
+  },
+  "synthesis_role": "supporting",
+  "notes": "AEO-declared self-attestation. Entity-grounded via the well-known URI."
+}
