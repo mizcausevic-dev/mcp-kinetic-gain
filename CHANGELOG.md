@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- README: the first example prompt now works with the default settings, and `aeo_inspect` is shown with the `MCP_ALLOW_REMOTE_DATA=true` setting it needs.
+- README: the licence section names only the public specification repositories and notes the MIT and AGPL-3.0 header conflict in three of them.
+
 ## [0.13.0] - 2026-12-14
 
 - Remote tool results now use a restricted summary by default. See the README for read-only inspection and migration. Audit writes always force restricted output.

@@ -149,9 +149,27 @@ Add to your `claude_desktop_config.json` (macOS: `~/Library/Application Support/
 }
 ```
 
-Restart Claude. All 75 tools appear in the tools panel. Try:
+Restart Claude. All 75 tools appear in the tools panel. Try this, which works with the default settings because it makes no network request:
 
-> *"Use aeo_inspect on https://mizcausevic-dev.github.io to summarize the entity declaration, then use ai_evidence_verify_hash to check the content_hash of an evidence object against my candidate text."*
+> *"Use aeo_well_known_url on https://mizcausevic-dev.github.io, then use ai_evidence_verify_hash to check the content_hash of this evidence object against my candidate text."*
+
+Paste the evidence object and the candidate text with the prompt.
+
+Tools that fetch a remote document, such as `aeo_inspect`, return a restricted summary by default, so `data` can be `{}` even when the fetch succeeds. To read the entity declaration, set `MCP_ALLOW_REMOTE_DATA=true` in a dedicated read-only server entry, after reading [Network and data boundaries](#network-and-data-boundaries):
+
+```json
+{
+  "mcpServers": {
+    "kinetic-gain-read": {
+      "command": "npx",
+      "args": ["-y", "mcp-kinetic-gain@0.13.0"],
+      "env": { "MCP_ALLOW_REMOTE_DATA": "true" }
+    }
+  }
+}
+```
+
+> *"Use aeo_inspect on https://mizcausevic-dev.github.io to summarize the entity declaration."*
 
 ## CLI mode (v0.5.1+)
 
@@ -255,7 +273,17 @@ npm run build
 
 **This server: AGPL-3.0.** If a modified version serves users over a network, the AGPL requires an offer of Corresponding Source to those users under its terms. See the [GNU AGPL FAQ](https://www.gnu.org/licenses/gpl-faq.html.en#UnreleasedModsAGPL) and [LICENSE](LICENSE).
 
-**The specs themselves: MIT.** Maximally permissive. Anyone may implement, validate against, or extend any Kinetic Gain Protocol Suite specification. The dual-license split is deliberate: the protocol stays open, the reference server is copyleft.
+**The specs:** five of the twelve specification repositories are public today, each with an MIT `LICENSE` file:
+
+- [AEO Protocol](https://github.com/mizcausevic-dev/aeo-protocol-spec)
+- [Prompt Provenance](https://github.com/mizcausevic-dev/prompt-provenance-spec)
+- [Agent Cards](https://github.com/mizcausevic-dev/agent-cards-spec)
+- [AI Evidence Format](https://github.com/mizcausevic-dev/ai-evidence-format-spec)
+- [AI Incident Card](https://github.com/mizcausevic-dev/ai-incident-card-spec)
+
+In the AEO Protocol, Prompt Provenance and Agent Cards repositories, the `SPEC.md` header still says AGPL-3.0 while `LICENSE` and `README.md` say MIT. Do not rely on either licence for those three specification texts until the headers agree.
+
+The repositories for the other seven (MCP Tool Cards, AI Tutor Cards, Student AI Disclosure, Classroom AI AUP, Clinical AI Disclosure, AI Procurement Decision Card, AI Claims Decision Card) are private, so those specifications are not openly available. The validators this server applies are in [`src/schemas.ts`](src/schemas.ts), under AGPL-3.0.
 
 ## Kinetic Gain Protocol Suite
 
