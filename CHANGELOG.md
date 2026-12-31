@@ -4,9 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-31
+
+Documentation and pinned-version release. Tool behavior is unchanged from 0.13.0.
+
 - README: shortened tool catalog lines end in "..." instead of stopping mid-sentence, and the one-server heading no longer says five.
 - README: the first example prompt now works with the default settings, and `aeo_inspect` is shown with the `MCP_ALLOW_REMOTE_DATA=true` setting it needs.
-- README: the licence section names only the public specification repositories and notes the MIT and AGPL-3.0 header conflict in three of them.
+- README: the licence section names only the public specification repositories. The three whose `SPEC.md` header said AGPL-3.0 now say MIT, matching their `LICENSE` files.
 
 ## [0.13.0] - 2026-12-14
 
