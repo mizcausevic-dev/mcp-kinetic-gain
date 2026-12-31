@@ -51,13 +51,16 @@ function shortDesc(raw) {
   // Prefer the first sentence if it's reasonably short.
   const dot = s.indexOf(". ");
   if (dot > 0 && dot <= 62) s = s.slice(0, dot);
-  // Truncate at a word boundary; no trailing ellipsis.
-  const CAP = 62;
+  // Otherwise truncate at a word boundary, drop a dangling last word, and mark
+  // the cut with "..." so it does not read as a finished sentence.
+  const CAP = 58;
   if (s.length > CAP) {
     s = s.slice(0, CAP);
     const sp = s.lastIndexOf(" ");
     if (sp > 30) s = s.slice(0, sp);
-    s = s.replace(/[\s.,;:-]+$/, "");
+    const dangling = /(?:[\s.,;:+(/-]+|\s(?:a|an|the|of|to|for|and|or|with|at|in|on|by|from|as|is|its|that|this|one|against|via|per|[\w-]+'s))$/i;
+    while (dangling.test(s)) s = s.replace(dangling, "");
+    s += "...";
   }
   return s;
 }
