@@ -123,13 +123,13 @@ The DefenseTech 72-hour clock uses the time an incident was **discovered**, not 
 Use the exact version below. Update clients to handle restricted and omitted results. Remove any caller-supplied audit source.
 
 ```bash
-npm install -g mcp-kinetic-gain@0.13.0
+npm install -g mcp-kinetic-gain@0.13.1
 ```
 
 Or run without installing via `npx`:
 
 ```bash
-npx mcp-kinetic-gain@0.13.0
+npx mcp-kinetic-gain@0.13.1
 ```
 
 For a controlled deployment, pin a reviewed package version in the client config (`mcp-kinetic-gain@<version>`) and upgrade deliberately.
@@ -143,7 +143,7 @@ Add to your `claude_desktop_config.json` (macOS: `~/Library/Application Support/
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.13.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.13.1"]
     }
   }
 }
@@ -162,7 +162,7 @@ Tools that fetch a remote document, such as `aeo_inspect`, return a restricted s
   "mcpServers": {
     "kinetic-gain-read": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.13.0"],
+      "args": ["-y", "mcp-kinetic-gain@0.13.1"],
       "env": { "MCP_ALLOW_REMOTE_DATA": "true" }
     }
   }
@@ -177,17 +177,17 @@ The same binary doubles as a Suite JSON validator outside any MCP host. Useful i
 
 ```bash
 # Validate a single document
-npx mcp-kinetic-gain@0.13.0 validate path/to/ai-entity.json
+npx mcp-kinetic-gain@0.13.1 validate path/to/ai-entity.json
 
 # Validate a tree of well-known files
-npx mcp-kinetic-gain@0.13.0 validate ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.13.1 validate ".well-known/**/*.json"
 
 # Multiple paths or globs
-npx mcp-kinetic-gain@0.13.0 validate cards/clinical-*.json cards/incident-*.json
+npx mcp-kinetic-gain@0.13.1 validate cards/clinical-*.json cards/incident-*.json
 
 # Other commands
-npx mcp-kinetic-gain@0.13.0 --version
-npx mcp-kinetic-gain@0.13.0 --help
+npx mcp-kinetic-gain@0.13.1 --version
+npx mcp-kinetic-gain@0.13.1 --help
 ```
 
 The CLI auto-detects which Suite spec each file belongs to via its top-level version field (`aeo_version`, `clinical_ai_card_version`, `aup_version`, etc.) and validates it against the same zod schemas the MCP tools use. Output is GitHub-Actions-aware: when `GITHUB_ACTIONS=true`, failures emit `::error::` workflow commands so they surface as PR annotations.
@@ -280,8 +280,6 @@ npm run build
 - [Agent Cards](https://github.com/mizcausevic-dev/agent-cards-spec)
 - [AI Evidence Format](https://github.com/mizcausevic-dev/ai-evidence-format-spec)
 - [AI Incident Card](https://github.com/mizcausevic-dev/ai-incident-card-spec)
-
-In the AEO Protocol, Prompt Provenance and Agent Cards repositories, the `SPEC.md` header still says AGPL-3.0 while `LICENSE` and `README.md` say MIT. Do not rely on either licence for those three specification texts until the headers agree.
 
 The repositories for the other seven (MCP Tool Cards, AI Tutor Cards, Student AI Disclosure, Classroom AI AUP, Clinical AI Disclosure, AI Procurement Decision Card, AI Claims Decision Card) are private, so those specifications are not openly available. The validators this server applies are in [`src/schemas.ts`](src/schemas.ts), under AGPL-3.0.
 
