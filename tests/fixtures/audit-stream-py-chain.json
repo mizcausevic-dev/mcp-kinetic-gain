@@ -1,0 +1,37 @@
+[
+ {
+  "event_id": 1,
+  "timestamp": "2026-01-01T00:00:00+00:00",
+  "kind": "tool_invocation_denied",
+  "source": "s",
+  "payload": {
+   "name": "Caf\u00e9 \ud83d\ude00",
+   "x": 1e-07,
+   "y": 1e-05,
+   "z": 0.5,
+   "q": 1.25e-10,
+   "\ufb33": 1,
+   "\ud83d\ude00": 2,
+   "del": "\u007f",
+   "n": -3
+  },
+  "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "hash": "3bc6eb3d599394a69eb05e5b338d2f7bd2d885c4113a4010676c35a0f8165687"
+ },
+ {
+  "event_id": 2,
+  "timestamp": "2026-01-01T00:00:00+00:00",
+  "kind": "other",
+  "source": "s",
+  "payload": {
+   "b": [
+    1,
+    null,
+    true
+   ],
+   "a": "line\n"
+  },
+  "prev_hash": "3bc6eb3d599394a69eb05e5b338d2f7bd2d885c4113a4010676c35a0f8165687",
+  "hash": "6e34f6f855eddf04fa0f28e45892f50183698e6b2494c4f0d7b36acf2bc5e19c"
+ }
+]

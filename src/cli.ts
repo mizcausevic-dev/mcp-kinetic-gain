@@ -111,7 +111,7 @@ async function validateFile(filePath: string): Promise<ValidationResult> {
   let doc: unknown;
   try {
     raw = await readFile(filePath, "utf8");
-    doc = JSON.parse(raw);
+    doc = JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     annotate("error", `Could not parse JSON: ${message}`, filePath);
@@ -143,11 +143,20 @@ async function validateFile(filePath: string): Promise<ValidationResult> {
   return { file: filePath, status: "fail", spec, errors };
 }
 
-async function expandPatterns(patterns: string[]): Promise<string[]> {
+// File names and document text are untrusted. A raw line break could start a new
+// line that GitHub Actions reads as a workflow command.
+function plain(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"))
+    .replace(/##\[/g, "## [");
+}
+
+async function expandPatterns(patterns: string[]): Promise<{ files: string[]; unmatched: string[] }> {
   // tinyglobby handles literal paths and patterns. Normalize Windows path
   // separators before matching so they are not interpreted as glob escapes.
   const seen = new Set<string>();
   const out: string[] = [];
+  const unmatched: string[] = [];
   for (const pat of patterns) {
     const normalized = pat.split("\\").join("/");
     const matches = await glob(normalized, {
@@ -156,6 +165,7 @@ async function expandPatterns(patterns: string[]): Promise<string[]> {
       followSymbolicLinks: false,
       expandDirectories: false,
     });
+    if (matches.length === 0) unmatched.push(pat);
     for (const m of matches) {
       if (!seen.has(m)) {
         seen.add(m);
@@ -163,7 +173,7 @@ async function expandPatterns(patterns: string[]): Promise<string[]> {
       }
     }
   }
-  return out;
+  return { files: out, unmatched };
 }
 
 function printHelp(): void {
@@ -182,7 +192,7 @@ EXAMPLES
 
 EXIT CODES
   0   Every matched file passed validation
-  1   At least one file failed validation, failed to parse, or hit a config error
+  1   At least one file failed validation or parsing, or a path matched no file
   2   No file in the input matched a known Suite spec
   3   Usage error
 
@@ -204,13 +214,28 @@ export async function runValidate(patterns: string[]): Promise<number> {
     return 3;
   }
 
-  const files = await expandPatterns(patterns);
+  const option = patterns.find((p) => p.startsWith("-"));
+  if (option !== undefined) {
+    if (option === "--help" || option === "-h") {
+      printHelp();
+      return 0;
+    }
+    process.stderr.write(`mcp-kinetic-gain validate: unknown option ${plain(option)}\nRun \`mcp-kinetic-gain --help\` for usage.\n`);
+    return 3;
+  }
+
+  const { files, unmatched } = await expandPatterns(patterns);
   if (files.length === 0) {
-    process.stdout.write(`mcp-kinetic-gain validate: no files matched ${patterns.map((p) => `"${p}"`).join(", ")}\n`);
+    process.stdout.write(`mcp-kinetic-gain validate: no files matched ${patterns.map((p) => `"${plain(p)}"`).join(", ")}\n`);
     return 1;
   }
 
   process.stdout.write(`mcp-kinetic-gain validate: ${files.length} file(s) matched\n\n`);
+
+  for (const pattern of unmatched) {
+    annotate("error", "No file matched this path or pattern.", pattern);
+    process.stdout.write(`  ${"MISSING".padEnd(13)} ${plain(pattern)}\n`);
+  }
 
   const results: ValidationResult[] = [];
   for (const file of files) {
@@ -224,14 +249,14 @@ export async function runValidate(patterns: string[]): Promise<number> {
       result.status === "parse-error"   ? "PARSE-ERROR" :
                                           "CONFIG-ERROR";
     const specLabel = result.spec ? ` [${result.spec.displayName}]` : "";
-    process.stdout.write(`  ${tag.padEnd(13)} ${result.file}${specLabel}\n`);
+    process.stdout.write(`  ${tag.padEnd(13)} ${plain(result.file)}${specLabel}\n`);
 
     if (result.status === "fail" && result.errors) {
       for (const e of result.errors) {
-        process.stdout.write(`      ${e.path} ${e.message}\n`);
+        process.stdout.write(`      ${plain(`${e.path} ${e.message}`)}\n`);
       }
     } else if (result.status === "parse-error" && result.parseError) {
-      process.stdout.write(`      ${result.parseError}\n`);
+      process.stdout.write(`      ${plain(result.parseError)}\n`);
     }
   }
 
@@ -244,10 +269,10 @@ export async function runValidate(patterns: string[]): Promise<number> {
   };
 
   process.stdout.write(
-    `\nmcp-kinetic-gain validate summary: ${counts.pass} pass, ${counts.fail} fail, ${counts.unrecognized} skipped, ${counts.parseError} parse error, ${counts.configError} config error\n`,
+    `\nmcp-kinetic-gain validate summary: ${counts.pass} pass, ${counts.fail} fail, ${counts.unrecognized} skipped, ${counts.parseError} parse error, ${counts.configError} config error, ${unmatched.length} missing\n`,
   );
 
-  if (counts.fail > 0 || counts.parseError > 0 || counts.configError > 0) return 1;
+  if (counts.fail > 0 || counts.parseError > 0 || counts.configError > 0 || unmatched.length > 0) return 1;
   if (counts.unrecognized > 0 && counts.pass === 0) return 2;
   return 0;
 }

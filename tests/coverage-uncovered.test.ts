@@ -176,7 +176,7 @@ describe("coverage: defensetech_check_cui_distribution_statement", () => {
   it("passes when a Specified+ tier carries a distribution statement", async () => {
     const out = await call("defensetech_check_cui_distribution_statement", {
       cui_categorization: "CUI-SPECIFIED",
-      distribution_statement: { statement: "DISTRIBUTION C" },
+      distribution_statement: { statement_letter: "C", applied_at: "2026-11-03T16:45:00Z" },
     });
     expect(out.distribution_statement_required).toBe(true);
     expect(out.ok).toBe(true);

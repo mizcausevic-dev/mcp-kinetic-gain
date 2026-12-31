@@ -17,13 +17,19 @@
  *   - event #1 carries `prev_hash` = 64 zeros.
  *   - every subsequent event's `prev_hash` is the previous event's `hash`.
  *   - `hash` is the SHA-256 hex of canonical JSON of every field except
- *     `hash` (sorted keys, no whitespace).
+ *     `hash` (sorted keys, no whitespace), matching Python's
+ *     json.dumps(sort_keys=True, separators=(",", ":")), which escapes every
+ *     non-ASCII character.
+ *   - Limit: JSON parsing in JavaScript drops the difference between 1 and 1.0,
+ *     so an event whose payload holds a whole-number float cannot be verified.
  */
 import { createHash } from "node:crypto";
 
-import { pretty } from "../common.js";
+import { pretty, unsafeNumberReason } from "../common.js";
 
 const GENESIS_HASH = "0".repeat(64);
+const HEX64 = /^[0-9a-f]{64}$/;
+const EVENT_FIELDS = new Set(["event_id", "timestamp", "kind", "source", "payload", "prev_hash", "hash"]);
 
 const KNOWN_KINDS = new Set([
   "decision_card_drafted",
@@ -44,6 +50,9 @@ const KNOWN_KINDS = new Set([
   "attestation_tampered",
   "flag_swapped",
   "shadow_divergence_recorded",
+  "tool_invocation_allowed",
+  "tool_invocation_denied",
+  "tool_invocation_required_approval",
   "other",
 ]);
 
@@ -89,9 +98,11 @@ export async function handleAuditEventCompose(args: {
   }
 
   const prev_hash = args.prev_hash ?? GENESIS_HASH;
-  if (typeof prev_hash !== "string" || prev_hash.length !== 64) {
+  if (typeof prev_hash !== "string" || !HEX64.test(prev_hash)) {
     return pretty({ error: "`prev_hash` must be a 64-char hex string" });
   }
+  const unsafe = unsafeNumberReason(args.payload ?? {});
+  if (unsafe) return pretty({ error: `payload ${unsafe}` });
 
   const body: EventBody = {
     event_id: args.event_id,
@@ -158,6 +169,7 @@ export async function handleAuditChainVerify(args: { events: unknown }): Promise
         checked: i,
         first_break_at: i + 1,
         reason: `hash mismatch at event #${i + 1}`,
+        ...(hasWholeNumber(ev.payload) ? { note: WHOLE_NUMBER_NOTE } : {}),
       });
     }
     expectedPrev = ev.hash;
@@ -194,6 +206,7 @@ export async function handleAuditEventInspect(args: { event: unknown }): Promise
     prev_hash: ev.prev_hash,
     hash: ev.hash,
     self_consistent: recomputed === ev.hash,
+    ...(recomputed !== ev.hash && hasWholeNumber(ev.payload) ? { note: WHOLE_NUMBER_NOTE } : {}),
   });
 }
 
@@ -211,22 +224,26 @@ function parseEvent(raw: unknown): FullEvent | { error: string } {
     return { error: "event must be an object" };
   }
   const e = raw as Record<string, unknown>;
+  // The hash covers a fixed set of fields. Anything else would be unprotected
+  // data that looks verified, so reject it as the audit-stream service does.
+  const extra = Object.keys(e).filter((key) => !EVENT_FIELDS.has(key));
+  if (extra.length > 0) return { error: `event has fields not covered by its hash: ${extra.slice(0, 5).join(", ")}` };
   if (typeof e.event_id !== "number" || !Number.isInteger(e.event_id) || e.event_id < 1) {
     return { error: "event.event_id must be a positive integer" };
   }
   if (typeof e.timestamp !== "string") return { error: "event.timestamp must be a string" };
   if (typeof e.kind !== "string") return { error: "event.kind must be a string" };
   if (typeof e.source !== "string") return { error: "event.source must be a string" };
-  if (typeof e.prev_hash !== "string" || e.prev_hash.length !== 64) {
+  if (typeof e.prev_hash !== "string" || !HEX64.test(e.prev_hash)) {
     return { error: "event.prev_hash must be a 64-char hex string" };
   }
-  if (typeof e.hash !== "string" || e.hash.length !== 64) {
+  if (typeof e.hash !== "string" || !HEX64.test(e.hash)) {
     return { error: "event.hash must be a 64-char hex string" };
   }
-  const payload =
-    typeof e.payload === "object" && e.payload !== null && !Array.isArray(e.payload)
-      ? (e.payload as Record<string, unknown>)
-      : {};
+  if (typeof e.payload !== "object" || e.payload === null || Array.isArray(e.payload)) {
+    return { error: "event.payload must be an object" };
+  }
+  const payload = e.payload as Record<string, unknown>;
   return {
     event_id: e.event_id,
     timestamp: e.timestamp,
@@ -238,24 +255,48 @@ function parseEvent(raw: unknown): FullEvent | { error: string } {
   };
 }
 
+const WHOLE_NUMBER_NOTE =
+  "The payload contains whole numbers. If the producer wrote one as a float (1.0), this tool cannot reproduce its hash; verify with audit-stream-py.";
+
+function hasWholeNumber(value: unknown): boolean {
+  if (typeof value === "number") return Number.isInteger(value);
+  return typeof value === "object" && value !== null && Object.values(value).some(hasWholeNumber);
+}
+
+/** json.dumps string escaping: ASCII output, lowercase \\uXXXX per UTF-16 unit. */
+function pythonString(value: string): string {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
+/** Python repr() for floats switches to exponent form below 1e-4 and pads the exponent. */
+function pythonNumber(value: number): string {
+  if (!Number.isFinite(value)) return "null";
+  if (Object.is(value, -0)) return "0";
+  if (Number.isInteger(value)) return JSON.stringify(value);
+  if (Math.abs(value) >= 1e-4) return String(value);
+  return value.toExponential().replace(/e-(\d)$/, "e-0$1");
+}
+
+/** Python sorts keys by code point; JavaScript sorts by UTF-16 unit. */
+function compareCodePoints(a: string, b: string): number {
+  const x = Array.from(a, (c) => c.codePointAt(0)!);
+  const y = Array.from(b, (c) => c.codePointAt(0)!);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    if (x[i] !== y[i]) return x[i]! - y[i]!;
+  }
+  return x.length - y.length;
+}
+
 /** Same canonical-JSON convention as audit-stream-py. */
 function canonicalJson(value: unknown): string {
-  if (value === null) return "null";
   if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) return "null";
-    return JSON.stringify(value);
-  }
-  if (typeof value === "string") return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    return "[" + value.map(canonicalJson).join(",") + "]";
-  }
-  if (typeof value === "object") {
+  if (typeof value === "number") return pythonNumber(value);
+  if (typeof value === "string") return pythonString(value);
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (typeof value === "object" && value !== null) {
     const obj = value as Record<string, unknown>;
-    const keys = Object.keys(obj).sort();
-    return (
-      "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalJson(obj[k])).join(",") + "}"
-    );
+    return "{" + Object.keys(obj).sort(compareCodePoints)
+      .map((key) => pythonString(key) + ":" + canonicalJson(obj[key])).join(",") + "}";
   }
   return "null";
 }

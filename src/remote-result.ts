@@ -11,6 +11,7 @@ export function markRemote(): void {
 // Never forward exception text, target URLs, status text or response bodies.
 export function remoteFailure(err: unknown): string {
   if (!(err instanceof Error)) return "Remote request failed";
+  if (err.message.startsWith("fetch_failed: ")) return remoteFailure(err.cause);
   if (err.name === "AbortError" || err.name === "TimeoutError") return "Remote request timed out";
   if (err.name === "UnsafeFetchTargetError") return "Remote destination blocked";
   if (err instanceof SyntaxError) return "Remote response is not valid JSON";
@@ -22,14 +23,26 @@ export function remoteFailure(err: unknown): string {
   return "Remote request or validation failed";
 }
 
+// Fixed codes and labels produced by this server, never copied from the page.
+const ERROR_CODES = new Set([
+  "claim_not_found", "evaluation_not_found", "no_matching_tests", "no_tools_declared",
+  "coppa_violation", "missing_input", "disclosure_invalid",
+]);
+const CLASSIFICATIONS = new Set(["primary", "included", "excluded", "unknown"]);
+
 function project(data: unknown, tool: string): Record<string, unknown> {
   if (Array.isArray(data)) return { count: data.length };
   if (!data || typeof data !== "object") return {};
   const fields = data as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const key of ["ok", "valid", "valid_envelope", "verified", "matches", "count", "checked"]) {
+  for (const key of ["ok", "valid", "valid_envelope", "verified", "matches", "count", "checked",
+    "allowed", "covered", "has_signature"]) {
     const value = fields[key];
     if (typeof value === "boolean" || Number.isSafeInteger(value)) out[key] = value;
+  }
+  if (typeof fields.error === "string" && ERROR_CODES.has(fields.error)) out.error = fields.error;
+  if (tool === "tutor_card_subject_check" && CLASSIFICATIONS.has(String(fields.classification))) {
+    out.classification = fields.classification;
   }
   if (tool === "audit_event_emit" && fields.ok === true) {
     const event = fields.event as Record<string, unknown> | undefined;

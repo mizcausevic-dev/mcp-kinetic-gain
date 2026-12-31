@@ -16,30 +16,10 @@
  */
 import { createHash } from "node:crypto";
 
-import { pretty } from "../common.js";
+import { canonicalJson, pretty, unsafeNumberReason } from "../common.js";
 import { claimsCardSchema } from "../schemas.js";
 
 const HEX64 = /^[0-9a-f]{64}$/;
-
-/**
- * Canonical JSON: object keys sorted lexicographically at every level, no
- * insignificant whitespace. Byte-identical to `common.canonicalJson`, but
- * kept local so this handler can hash a *stripped* copy and return a raw
- * 64-char hex digest (the spec's `attestation.card_hash` shape) rather than
- * the `sha256:`-prefixed form the shared helper emits.
- */
-function sortKeysDeep(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeysDeep);
-  if (value && typeof value === "object") {
-    const obj = value as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.keys(obj)
-        .sort()
-        .map((k) => [k, sortKeysDeep(obj[k])]),
-    );
-  }
-  return value;
-}
 
 type AnyRecord = Record<string, any>;
 
@@ -109,7 +89,9 @@ export async function handleClaimsCardSign(args: { document: AnyRecord }): Promi
     delete clone.attestation.card_hash;
     delete clone.attestation.signature;
   }
-  const canonical = JSON.stringify(sortKeysDeep(clone));
+  const unsafe = unsafeNumberReason(clone);
+  if (unsafe) return pretty({ error: `document ${unsafe}` });
+  const canonical = canonicalJson(clone);
   const card_hash = createHash("sha256").update(canonical, "utf8").digest("hex");
   return pretty({
     card_hash,
@@ -139,14 +121,24 @@ export async function handleClaimsCardChain(args: {
     return pretty({ error: "`card` must be a JSON object" });
   }
 
-  card.attestation = card.attestation ?? {};
-  card.attestation.chain_index = prev_chain_index + 1;
-  card.attestation.prev_card_hash = prev_card_hash;
+  // Any earlier hash or signature is void once the chain fields change.
+  const { card_hash: _hash, signature: _signature, ...kept } =
+    card.attestation && typeof card.attestation === "object" && !Array.isArray(card.attestation) ? card.attestation : {};
+  const chained = {
+    ...card,
+    attestation: { ...kept, chain_index: prev_chain_index + 1, prev_card_hash },
+  };
+  const check = unsignedClaimsCard.safeParse(chained);
+  const issue = check.success ? undefined : check.error.issues[0];
 
   return pretty({
-    chain_index: card.attestation.chain_index,
-    prev_card_hash: card.attestation.prev_card_hash,
-    ready_for_signing: true,
-    note: "Call claims_card_sign next to compute card_hash for this chained card.",
+    chain_index: chained.attestation.chain_index,
+    prev_card_hash,
+    ready_for_signing: check.success,
+    ...(issue ? { reason: `${issue.path.join(".") || "card"}: ${issue.message}` } : {}),
+    card: chained,
+    note: check.success
+      ? "Pass `card` to claims_card_sign to compute card_hash."
+      : "Fix `reason` first. claims_card_sign rejects an incomplete card.",
   });
 }

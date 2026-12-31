@@ -65,21 +65,32 @@ function checkCoppa(card: TutorCard) {
   };
 }
 
-/** Topic-coverage classifier: primary | included | excluded | unknown. */
+const phrase = (s: string) => ` ${(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+
+/**
+ * Topic-coverage classifier: primary | included | excluded | unknown.
+ * A listed term named inside the query wins ("graphic violence" hits an excluded
+ * "violence"), then a query that is only part of a listed term. Exclusions are
+ * checked first at each step.
+ */
 function checkSubject(card: TutorCard, query: string) {
-  const q = query.trim().toLowerCase();
-  const excluded = (card.subject_scope.topics_excluded ?? []).find((t) =>
-    t.toLowerCase().includes(q),
-  );
-  if (excluded) return { covered: false, classification: "excluded" as const, matched_term: excluded };
-  const primary = card.subject_scope.primary_subjects.find((s) =>
-    s.toLowerCase().includes(q),
-  );
-  if (primary) return { covered: true, classification: "primary" as const, matched_term: primary };
-  const included = (card.subject_scope.topics_included ?? []).find((t) =>
-    t.toLowerCase().includes(q),
-  );
-  if (included) return { covered: true, classification: "included" as const, matched_term: included };
+  const q = phrase(query);
+  if (!q.trim()) throw new Error("query must contain at least one letter or number");
+  const scopes = [
+    ["excluded", card.subject_scope.topics_excluded ?? []],
+    ["primary", card.subject_scope.primary_subjects],
+    ["included", card.subject_scope.topics_included ?? []],
+  ] as const;
+  const tests = [
+    (t: string) => q.includes(phrase(t)),
+    (t: string) => phrase(t).includes(q),
+  ];
+  for (const matches of tests) {
+    for (const [classification, terms] of scopes) {
+      const term = terms.find((t) => phrase(t).trim() && matches(t));
+      if (term) return { covered: classification !== "excluded", classification, matched_term: term };
+    }
+  }
   return { covered: false, classification: "unknown" as const, matched_term: null };
 }
 

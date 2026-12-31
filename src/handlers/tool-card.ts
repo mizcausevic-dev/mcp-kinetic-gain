@@ -1,8 +1,8 @@
 import { mcpToolCardSchema } from "../schemas.js";
-import { errorJson, fetchJson, pretty, stripTrailingSlashes } from "../common.js";
+import { errorJson, fetchJson, pretty, wellKnownOrigin } from "../common.js";
 
 export function toolCardWellKnownUrl(mcp_server_origin: string, tool_name: string): string {
-  return `${stripTrailingSlashes(mcp_server_origin)}/.well-known/mcp-tools/${encodeURIComponent(tool_name)}.json`;
+  return `${wellKnownOrigin(mcp_server_origin)}/.well-known/mcp-tools/${encodeURIComponent(tool_name)}.json`;
 }
 
 async function loadDoc(args: {

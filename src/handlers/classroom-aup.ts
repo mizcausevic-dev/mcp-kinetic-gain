@@ -4,12 +4,12 @@ import {
   type ClassroomAup,
   type StudentDisclosure,
 } from "../schemas.js";
-import { errorJson, fetchJson, pretty, stripTrailingSlashes } from "../common.js";
+import { errorJson, fetchJson, parseInstant, pretty, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PATH = "/.well-known/ai-aup.json";
 
 export function aupWellKnownUrl(origin: string): string {
-  return stripTrailingSlashes(origin) + WELL_KNOWN_PATH;
+  return wellKnownOrigin(origin) + WELL_KNOWN_PATH;
 }
 
 async function loadAup(args: {
@@ -45,14 +45,23 @@ function checkCompliance(
   const violations: Array<{ code: string; detail: string }> = [];
 
   // 1. Effective window
-  const now = new Date().toISOString();
-  if (aup.effective_at > now) {
+  // Compare instants: the strings may carry different UTC offsets.
+  const now = Date.now();
+  const starts = parseInstant(aup.effective_at);
+  const ends = aup.expires_at === undefined || aup.expires_at === null ? Infinity : parseInstant(aup.expires_at);
+  if (starts === null || ends === null || ends <= starts) {
+    violations.push({
+      code: "policy_window_invalid",
+      detail: `Policy ${aup.policy_id} needs effective_at and expires_at as ISO date-times with an offset, with expiry after the start.`,
+    });
+  }
+  if (starts !== null && starts > now) {
     violations.push({
       code: "policy_not_yet_effective",
       detail: `Policy ${aup.policy_id} takes effect at ${aup.effective_at}.`,
     });
   }
-  if (aup.expires_at && aup.expires_at <= now) {
+  if (ends !== null && ends <= now) {
     violations.push({
       code: "policy_expired",
       detail: `Policy ${aup.policy_id} expired at ${aup.expires_at}.`,

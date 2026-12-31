@@ -4,13 +4,13 @@ import {
   type AiIncidentCard,
   type AiIncidentIndex,
 } from "../schemas.js";
-import { errorJson, fetchJson, pretty, stripTrailingSlashes } from "../common.js";
+import { errorJson, fetchJson, pretty, stripTrailingSlashes, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/ai-incidents/";
 const INDEX_PATH = "/.well-known/ai-incidents.json";
 
 export function incidentWellKnownUrl(origin: string, incident_id: string): string {
-  return stripTrailingSlashes(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(incident_id) + ".json";
+  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(incident_id) + ".json";
 }
 
 export function incidentIndexUrl(origin: string): string {
@@ -100,7 +100,7 @@ export async function handleIncidentIndexFetch(args: { origin: string }): Promis
   try {
     parsed = await fetchJson(url);
   } catch (err) {
-    throw new Error(`fetch_failed: ${url}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`fetch_failed: ${url}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
 
   // Some vendors serve { "incidents": [...] }; tolerate both.

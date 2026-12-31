@@ -464,8 +464,8 @@ export function canonicalJsonSha256(value: unknown): string {
   return `sha256:${hex}`;
 }
 
-/** Internal — canonical JSON: sorted keys, no whitespace. */
-function canonicalJson(value: unknown): string {
+/** Canonical JSON: sorted keys, no whitespace. */
+export function canonicalJson(value: unknown): string {
   if (value === null) return "null";
   if (typeof value === "boolean") return value ? "true" : "false";
   if (typeof value === "number") {
@@ -485,6 +485,65 @@ function canonicalJson(value: unknown): string {
   }
   // undefined / symbol / function — JSON doesn't carry them; treat as null.
   return "null";
+}
+
+/**
+ * Reason an already-parsed value cannot be hashed faithfully, or null. Integers
+ * beyond 2^53 lose digits when JSON is parsed, so two different documents could
+ * share one hash.
+ */
+export function unsafeNumberReason(value: unknown): string | null {
+  const pending: unknown[] = [value];
+  while (pending.length) {
+    const item = pending.pop();
+    if (typeof item === "number" && Number.isInteger(item) && !Number.isSafeInteger(item)) {
+      return "integer exceeds the safe range (2^53 - 1); send it as a string";
+    }
+    if (typeof item === "object" && item !== null) {
+      for (const child of Object.values(item)) pending.push(child);
+    }
+  }
+  return null;
+}
+
+/** Milliseconds for an ISO date-time with an explicit offset, or null. */
+export function parseInstant(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return null;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+  const zone = match[7]!;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const offsetHour = zone === "Z" ? 0 : Number(zone.slice(1, 3));
+  const offsetMinute = zone === "Z" ? 0 : Number(zone.slice(4, 6));
+  if (month < 1 || month > 12 || day < 1 || day > days[month - 1]! ||
+      hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+/** Origin for a well-known URL: HTTPS scheme, host and port only. */
+export function wellKnownOrigin(origin: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new TypeError("origin must be an absolute HTTPS origin URL");
+  }
+  if (
+    parsed.protocol !== "https:" || parsed.username || parsed.password ||
+    /[^/]/.test(parsed.pathname) || parsed.search || parsed.hash
+  ) {
+    throw new TypeError("origin must be an HTTPS origin without credentials, path, query, or fragment");
+  }
+  return parsed.origin;
 }
 
 export function errorJson(error: string, details: Record<string, unknown> = {}): string {

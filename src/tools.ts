@@ -15,7 +15,7 @@
  * gone. The @tool-count sentinel above is the single lock that keeps the prose
  * honest against the array.
  */
-export const toolDescriptors = [
+const descriptors = [
   // --------------------------------------------------------------------------
   // AEO Protocol
   // --------------------------------------------------------------------------
@@ -706,7 +706,7 @@ export const toolDescriptors = [
   {
     name: "attestation_verify",
     description:
-      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature over the hash string. Does not verify that the supplied key belongs to the claimed key_url or signer. Public key accepted as 64-char hex or base64.",
+      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. Public key accepted as 64-char hex or base64.",
     inputSchema: {
       type: "object",
       required: ["attestation", "body", "public_key"],
@@ -717,6 +717,7 @@ export const toolDescriptors = [
           required: ["algorithm", "signed_hash", "signature", "key_url", "signed_at"],
           properties: {
             algorithm: { type: "string", maxLength: 512 },
+            hash_profile: { type: "string", maxLength: 512 },
             signed_hash: { type: "string", maxLength: 512 },
             signature: { type: "string", maxLength: 512 },
             key_url: { type: "string", maxLength: 2048 },
@@ -751,7 +752,7 @@ export const toolDescriptors = [
   {
     name: "audit_event_compose",
     description:
-      "Build a ready-to-POST audit-stream-py GovernanceEvent: assigns event_id, computes the canonical hash, links to prev_hash (defaults to 64 zeros for event #1). Kind must be one of the 19 declared event kinds (decision_card_drafted, watch_drifted, request_denied, etc., plus 'other').",
+      "Build a ready-to-POST audit-stream-py GovernanceEvent: assigns event_id, computes the canonical hash, links to prev_hash (defaults to 64 zeros for event #1). Kind must be one of the 22 declared event kinds (decision_card_drafted, watch_drifted, request_denied, etc., plus 'other').",
     inputSchema: {
       type: "object",
       required: ["event_id", "kind", "source"],
@@ -785,7 +786,7 @@ export const toolDescriptors = [
   {
     name: "audit_event_inspect",
     description:
-      "Pretty-print one GovernanceEvent with structural validation: required fields, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?).",
+      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?).",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -956,7 +957,7 @@ export const toolDescriptors = [
   {
     name: "defensetech_check_cui_distribution_statement",
     description:
-      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false.",
+      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false. An unrecognized tier, or a statement without statement_letter and applied_at, reports ok=false.",
     inputSchema: {
       type: "object",
       required: ["cui_categorization"],
@@ -970,7 +971,7 @@ export const toolDescriptors = [
   {
     name: "defensetech_check_itar_us_person",
     description:
-      "Check that an ITAR resource event has US-PERSON-VERIFIED (or AUTHORIZED-FOREIGN-PERSON-WITH-LICENSE + DDTC license number tokenized) on the agent. Per 22 CFR 120.62 / 22 CFR 120.50 deemed-export rule.",
+      "Check that an ITAR resource event has US-PERSON-VERIFIED (or AUTHORIZED-FOREIGN-PERSON-WITH-LICENSE + DDTC license number tokenized) on the agent. Per 22 CFR 120.62 / 22 CFR 120.50 deemed-export rule. An unrecognized export_control_status reports ok=false.",
     inputSchema: {
       type: "object",
       required: ["export_control_status"],
@@ -1063,7 +1064,7 @@ export const toolDescriptors = [
   {
     name: "claims_card_chain",
     description:
-      "Link a new AI Claims Decision Card to its predecessor: sets attestation.chain_index (prev + 1) and attestation.prev_card_hash. Validates the predecessor hash is 64-char hex and its index is a non-negative integer. Call claims_card_sign next.",
+      "Link a new AI Claims Decision Card to its predecessor: sets attestation.chain_index (prev + 1) and attestation.prev_card_hash. Validates the predecessor hash is 64-char hex and its index is a non-negative integer. Returns the updated card and whether it is complete enough for claims_card_sign.",
     inputSchema: {
       type: "object",
       required: ["card", "prev_card_hash", "prev_chain_index"],
@@ -1076,3 +1077,30 @@ export const toolDescriptors = [
     },
   },
 ];
+
+const REMOTE_NOTE =
+  " When reading from a URL, results are limited to flags, counts and fixed codes unless the operator enables MCP_ALLOW_REMOTE_DATA.";
+
+interface ToolDescriptor {
+  name: string;
+  description: string;
+  inputSchema: { type: "object"; properties?: Record<string, unknown>; [key: string]: unknown };
+  annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+}
+
+/** Tools that can contact another host: any url or origin input, except the URL builders. */
+function readsNetwork(tool: ToolDescriptor): boolean {
+  if (tool.name.endsWith("_well_known_url")) return false;
+  return Object.keys(tool.inputSchema.properties ?? {}).some((key) => /^(origin|url|\w+_url)$/.test(key));
+}
+
+/** Every tool except audit_event_emit is read-only, so hints are derived rather than repeated 74 times. */
+export const toolDescriptors: ToolDescriptor[] = (descriptors as ToolDescriptor[]).map((tool) => {
+  if (tool.annotations) return tool;
+  const openWorldHint = readsNetwork(tool);
+  return {
+    ...tool,
+    description: openWorldHint ? tool.description + REMOTE_NOTE : tool.description,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint },
+  };
+});

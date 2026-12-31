@@ -165,9 +165,9 @@ export async function handleDisclosureVerifyPromptHash(args: {
 }
 
 /**
- * Best-effort policy posture summary. Until the Classroom AI AUP spec lands,
- * this surfaces whether the disclosure declares compliance and where the AUP
- * lives. Future versions will fetch and cross-check against the AUP itself.
+ * Best-effort policy posture summary. This surfaces
+ * whether the disclosure declares compliance and where the AUP lives. It does
+ * not fetch the AUP; aup_check_compliance compares the two documents.
  */
 export async function handleDisclosureAupCheck(args: {
   document_json: string;
@@ -187,6 +187,6 @@ export async function handleDisclosureAupCheck(args: {
     reason: doc.policy_compliant?.reason ?? null,
     status,
     note:
-      "Pairs with the forthcoming Classroom AI AUP spec; v0.3 of this tool reports declared posture only and does not fetch the AUP.",
+      "Reports the declared posture only and does not fetch the AUP. Use aup_check_compliance to compare the disclosure with the policy.",
   });
 }
