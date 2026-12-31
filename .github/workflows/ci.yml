@@ -29,3 +29,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node scripts/verify-schema-stdio.mjs
+      # npm links the command on Linux and macOS, so the installed command must be
+      # run through node_modules/.bin. Running dist/server.js directly hid a start failure.
+      - run: bash scripts/verify-installed-bin.sh
