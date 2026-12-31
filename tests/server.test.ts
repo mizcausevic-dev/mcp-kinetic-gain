@@ -1429,7 +1429,8 @@ describe("CLI dispatch", () => {
   });
 });
 
-describe("CLI validate command", () => {
+// Each case expands globs and reads temp files; cold Windows runs have taken over 6 s.
+describe("CLI validate command", { timeout: 30_000 }, () => {
   let workDir: string;
 
   beforeAll(async () => {

@@ -11,6 +11,6 @@ startCommand:
   commandFunction: |-
     () => ({
       command: 'npx',
-      args: ['-y', 'mcp-kinetic-gain']
+      args: ['-y', 'mcp-kinetic-gain@0.13.0']
     })
   exampleConfig: {}

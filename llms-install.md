@@ -34,7 +34,7 @@ change, or pin a reviewed package version in the client configuration.
 
 To enable the live audit-stream tools (`audit_event_emit`,
 `audit_events_query`, `audit_chain_verify_live`), point the server at a running
-[audit-stream-py](https://github.com/mizcausevic-dev/audit-stream-py) instance
+audit-stream instance
 via `AUDIT_STREAM_URL` and `AUDIT_STREAM_TOKEN`. Configure the same bearer
 token at the audit-stream service and in the MCP process from a local secret
 source. The token must contain at least 32 visible ASCII characters. Use HTTPS for remote services and loopback HTTP only in local development.

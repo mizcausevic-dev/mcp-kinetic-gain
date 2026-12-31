@@ -28,6 +28,10 @@ updates:
       time: "07:30"
       timezone: "America/New_York"
     open-pull-requests-limit: 3
+    groups:
+      # init and analyze must move together or the CodeQL run fails on a version mismatch.
+      codeql-action:
+        patterns: ["github/codeql-action*"]
     labels:
       - "dependencies"
       - "github-actions"
