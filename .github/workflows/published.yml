@@ -1,0 +1,42 @@
+# Runs the package people get from npm, the way they start it, on each system.
+# CI tests the source. This catches a release that installs but does not start.
+name: Published package
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/published.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - run: |
+          want="mcp-kinetic-gain v$(npm view mcp-kinetic-gain version)"
+          got="$(npx -y mcp-kinetic-gain@latest --version)"
+          echo "npm: $want | started: $got"
+          [ "$got" = "$want" ]
+      - run: |
+          init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"published-check","version":"1"}}}'
+          reply="$( (printf '%s\n' "$init"; sleep 8) | npx -y mcp-kinetic-gain@latest 2>/dev/null)"
+          case "$reply" in *'"serverInfo"'*) echo "server answered" ;; *) echo "::error::no answer to initialize"; exit 1 ;; esac
+      # The other published command had the same fault.
+      - run: |
+          npx -y agent-trace-normalizer@latest --help > help.txt
+          grep -q "agent-trace-normalizer" help.txt && echo "agent-trace-normalizer started"
