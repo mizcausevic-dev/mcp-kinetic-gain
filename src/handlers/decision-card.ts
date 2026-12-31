@@ -245,7 +245,7 @@ export async function handleDecisionCardSignatureCheck(args: {
 
   // Compute the canonical hash of the body excluding signatures.
   const { signatures: _omitted, ...bodyWithoutSignatures } = raw as Record<string, unknown>;
-  const unsafe = unsafeNumberReason(bodyWithoutSignatures);
+  const unsafe = unsafeNumberReason(bodyWithoutSignatures, args.document_json);
   if (unsafe) return pretty({ error: `document ${unsafe}` });
   const expected_hash = canonicalJsonSha256(bodyWithoutSignatures);
 

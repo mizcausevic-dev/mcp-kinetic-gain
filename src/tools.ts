@@ -344,7 +344,7 @@ const descriptors = [
   },
   {
     name: "disclosure_verify_artifact_hash",
-    description: "Recompute SHA-256 over a candidate artifact and compare to disclosure.artifact_hash. Pass either `candidate_text` (canonical SHA-256: LF, no trailing newline) for text artifacts, or `candidate_bytes_base64` (raw-bytes SHA-256) for binary artifacts like PDFs / images. Returns ok=true on match, otherwise { error: artifact_hash_mismatch, expected, recomputed }.",
+    description: "Recompute SHA-256 over a candidate artifact and compare to disclosure.artifact_hash. Pass exactly one of `candidate_text` (canonical SHA-256: LF, no trailing newline) for text artifacts and `candidate_bytes_base64` (raw-bytes SHA-256) for binary artifacts like PDFs / images. Returns ok=true on match, otherwise { error: artifact_hash_mismatch, expected, recomputed }.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -693,7 +693,7 @@ const descriptors = [
   {
     name: "attestation_canonical_hash",
     description:
-      "Compute the SHA-256 canonical-JSON hash of an arbitrary value (sorted keys, no whitespace). This is the structural hash convention used by procurement-decision-api, aeo-validator-service, aeo-graph-explorer-rs, and hash-attestation-rs. Identical JSON values produce identical hashes regardless of original whitespace or key order.",
+      "Compute the SHA-256 canonical-JSON hash of an arbitrary value (sorted keys, no whitespace). This is the structural hash convention used by procurement-decision-api, aeo-validator-service, aeo-graph-explorer-rs, and hash-attestation-rs. Identical JSON values produce identical hashes regardless of original whitespace or key order. Refuses a null body, and any whole number above 2^53 - 1 or number too large for a double, because JSON parsing has already changed it. RFC 8785 allows such numbers, so not every RFC 8785 document can be hashed here.",
     inputSchema: {
       type: "object",
       required: ["body"],
@@ -706,7 +706,7 @@ const descriptors = [
   {
     name: "attestation_verify",
     description:
-      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. Public key accepted as 64-char hex or base64.",
+      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. Returns ok=null (cannot verify) when the body holds a whole number above 2^53 - 1 or a number too large for a double; a null body is refused. Public key accepted as 64-char hex or base64.",
     inputSchema: {
       type: "object",
       required: ["attestation", "body", "public_key"],
@@ -735,7 +735,7 @@ const descriptors = [
   {
     name: "attestation_inspect",
     description:
-      "Pretty-print an Attestation envelope with structural validation: confirms every required field is present, reports the decoded signature byte-length (should be 64), and surfaces the key_url + signed_at fields a caller would use to find the matching public key.",
+      "Pretty-print an Attestation envelope with a shape check: valid_envelope is true only when the algorithm, hash format, 64-byte signature, key_url, signed_at and hash_profile are well formed, and problems lists what is not. Does not verify the signature. Surfaces the key_url + signed_at fields a caller would use to find the matching public key.",
     inputSchema: {
       type: "object",
       required: ["attestation"],
@@ -770,7 +770,7 @@ const descriptors = [
   {
     name: "audit_chain_verify",
     description:
-      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits.",
+      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. The array must start at event 1 of the chain; a later slice is reported as broken. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits. valid is null (cannot verify) when an event holds a number that JSON parsing cannot hold exactly.",
     inputSchema: {
       type: "object",
       required: ["events"],
@@ -786,7 +786,7 @@ const descriptors = [
   {
     name: "audit_event_inspect",
     description:
-      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?).",
+      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?). self_consistent is null when the event holds a number that JSON parsing cannot hold exactly.",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -891,7 +891,7 @@ const descriptors = [
   {
     name: "suite_doc_drift",
     description:
-      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks.",
+      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks. drifted is null when a document holds a number that JSON parsing cannot hold exactly.",
     inputSchema: {
       type: "object",
       required: ["before", "after"],

@@ -101,8 +101,8 @@ export async function handleAuditEventCompose(args: {
   if (typeof prev_hash !== "string" || !HEX64.test(prev_hash)) {
     return pretty({ error: "`prev_hash` must be a 64-char hex string" });
   }
-  const unsafe = unsafeNumberReason(args.payload ?? {});
-  if (unsafe) return pretty({ error: `payload ${unsafe}` });
+  const unsafe = unsafeNumberReason([args.event_id, args.payload]);
+  if (unsafe) return pretty({ error: `event ${unsafe}` });
 
   const body: EventBody = {
     event_id: args.event_id,
@@ -129,6 +129,10 @@ export async function handleAuditChainVerify(args: { events: unknown }): Promise
 
   let expectedPrev = GENESIS_HASH;
   for (let i = 0; i < events.length; i++) {
+    const unsafe = unsafeNumberReason(events[i]);
+    if (unsafe) {
+      return pretty({ valid: null, checked: i, first_break_at: null, reason: `cannot verify event #${i + 1}: ${unsafe}` });
+    }
     const ev = parseEvent(events[i]);
     if ("error" in ev) {
       return pretty({
@@ -194,6 +198,7 @@ export async function handleAuditEventInspect(args: { event: unknown }): Promise
     prev_hash: ev.prev_hash,
   };
   const recomputed = hashBody(body);
+  const unsafe = unsafeNumberReason(body);
 
   return pretty({
     valid_envelope: true,
@@ -205,8 +210,9 @@ export async function handleAuditEventInspect(args: { event: unknown }): Promise
     payload_keys: Object.keys(ev.payload),
     prev_hash: ev.prev_hash,
     hash: ev.hash,
-    self_consistent: recomputed === ev.hash,
-    ...(recomputed !== ev.hash && hasWholeNumber(ev.payload) ? { note: WHOLE_NUMBER_NOTE } : {}),
+    self_consistent: unsafe ? null : recomputed === ev.hash,
+    ...(unsafe ? { reason: `cannot verify the hash: ${unsafe}` } : {}),
+    ...(!unsafe && recomputed !== ev.hash && hasWholeNumber(ev.payload) ? { note: WHOLE_NUMBER_NOTE } : {}),
   });
 }
 

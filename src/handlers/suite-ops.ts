@@ -8,7 +8,7 @@
  * at preview scale — no fetch, no persistent state.
  */
 
-import { canonicalJsonSha256, pretty } from "../common.js";
+import { canonicalJsonSha256, pretty, unsafeNumberReason } from "../common.js";
 
 /**
  * Map of `*_version` field name -> spec slug. Same vocabulary as the
@@ -69,6 +69,9 @@ export async function handleSuiteDocDrift(args: {
   }
   const before = args.before as Record<string, unknown>;
   const after = args.after as Record<string, unknown>;
+
+  const unsafe = unsafeNumberReason([before, after]);
+  if (unsafe) return pretty({ drifted: null, reason: `cannot compare: ${unsafe}` });
 
   const beforeKeys = new Set(Object.keys(before));
   const afterKeys = new Set(Object.keys(after));
