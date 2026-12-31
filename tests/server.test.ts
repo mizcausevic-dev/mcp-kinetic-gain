@@ -112,10 +112,11 @@ const PROMPT_PROVENANCE = {
     id: "incident-summary",
     name: "Incident Summary",
     version: "1.0.0",
-    hash: "sha256:abc",
+    hash: canonicalSha256("Summarize the incident."),
     content_uri: "https://example.com/prompt.j2",
     content_type: "text/jinja2",
   },
+  lineage: {},
   authorship: { created_by: "alice@example.com", created_at: "2026-05-12T00:00:00Z" },
   evaluations: [
     { suite: "quality-v3", result_uri: "https://eval.example.com/q3", score: 0.94, passed: true, ran_at: "2026-05-12T01:00:00Z" },

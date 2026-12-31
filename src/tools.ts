@@ -15,7 +15,7 @@
  * gone. The @tool-count sentinel above is the single lock that keeps the prose
  * honest against the array.
  */
-export const toolDescriptors = [
+const descriptors = [
   // --------------------------------------------------------------------------
   // AEO Protocol
   // --------------------------------------------------------------------------
@@ -72,7 +72,7 @@ export const toolDescriptors = [
   // --------------------------------------------------------------------------
   {
     name: "prompt_provenance_validate",
-    description: "Validate a Prompt Provenance JSON document against the v0.1 schema. Returns { valid, prompt_id, version } or { valid: false, reason }.",
+    description: "Validate a Prompt Provenance JSON document against the published v0.1 JSON Schema. Returns { valid, coverage, prompt_id, version } or { valid: false, coverage, reason }.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -146,7 +146,7 @@ export const toolDescriptors = [
   },
   {
     name: "agent_card_validate",
-    description: "Validate an Agent Card JSON document against the v0.1 schema.",
+    description: "Validate an Agent Card JSON document against the published v0.1 JSON Schema.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -160,7 +160,7 @@ export const toolDescriptors = [
   // --------------------------------------------------------------------------
   {
     name: "ai_evidence_validate",
-    description: "Validate an AI Evidence object against the v0.1 schema.",
+    description: "Validate an AI Evidence object against the published v0.1 JSON Schema.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -235,7 +235,7 @@ export const toolDescriptors = [
   },
   {
     name: "tool_card_validate",
-    description: "Validate an MCP Tool Card JSON document against the v0.1 schema.",
+    description: "Partial check of an MCP Tool Card: required fields and selected rules only, not the full specification.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -262,7 +262,7 @@ export const toolDescriptors = [
   },
   {
     name: "tutor_card_fetch",
-    description: "Fetch a Tutor Card from a URL. Returns the parsed, schema-validated JSON.",
+    description: "Fetch a Tutor Card from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -272,7 +272,7 @@ export const toolDescriptors = [
   },
   {
     name: "tutor_card_validate",
-    description: "Validate an AI Tutor Card JSON document against the v0.1 schema, including the COPPA conditional rule (age_range_min < 13 ⇒ coppa_compliant must be true).",
+    description: "Partial check of an AI Tutor Card: required fields and selected rules only, not the full specification. Includes the COPPA conditional rule (age_range_min < 13 ⇒ coppa_compliant must be true).",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -324,7 +324,7 @@ export const toolDescriptors = [
   // --------------------------------------------------------------------------
   {
     name: "disclosure_validate",
-    description: "Validate a Student AI Disclosure JSON document against the v0.1 schema. Enforces conditional rules (ai_used true requires tools/roles/extent/prompt_mode; ai_used false forbids them; prompt mode gates prompts presence).",
+    description: "Partial check of a Student AI Disclosure: required fields and selected rules only, not the full specification. Enforces conditional rules (ai_used true requires tools/roles/extent/prompt_mode; ai_used false forbids them; prompt mode gates prompts presence).",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -396,7 +396,7 @@ export const toolDescriptors = [
   },
   {
     name: "aup_fetch",
-    description: "Fetch a Classroom AI AUP from a URL. Returns the parsed, schema-validated JSON document.",
+    description: "Fetch a Classroom AI AUP from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -406,7 +406,7 @@ export const toolDescriptors = [
   },
   {
     name: "aup_validate",
-    description: "Validate a Classroom AI AUP JSON document against the v0.1 schema. Enforces conditional rules: course scope requires non-empty course_ids; assignment scope requires non-empty assignment_ids; assistance_extent_max=none forbids any permitted_roles; expires_at must follow effective_at; roles cannot be both permitted and prohibited.",
+    description: "Partial check of a Classroom AI AUP: required fields and selected rules only, not the full specification. Enforces conditional rules: course scope requires non-empty course_ids; assignment scope requires non-empty assignment_ids; assistance_extent_max=none forbids any permitted_roles; effective_at and expires_at must be ISO date-times with an offset, with expiry after the start; roles cannot be both permitted and prohibited.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -459,7 +459,7 @@ export const toolDescriptors = [
   },
   {
     name: "clinical_ai_fetch",
-    description: "Fetch a Clinical AI Card from a URL. Returns the parsed, schema-validated JSON document.",
+    description: "Fetch a Clinical AI Card from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -469,7 +469,7 @@ export const toolDescriptors = [
   },
   {
     name: "clinical_ai_validate",
-    description: "Validate a Clinical AI Card JSON document against the v0.1 schema. Enforces the headline rules: autonomy ⇔ medical device, SaMD completeness, FDA-clearance documentation, PHI ⇒ explicit HIPAA + BAA posture, and bias_audit_uri requirement for SaMD class II+ / autonomous / pre-authorization use.",
+    description: "Partial check of a Clinical AI Card: required fields and selected rules only, not the full specification. Enforces the headline rules: autonomy ⇔ medical device, SaMD completeness, FDA-clearance documentation, PHI ⇒ explicit HIPAA + BAA posture, and bias_audit_uri requirement for SaMD class II+ / autonomous / pre-authorization use.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -518,7 +518,7 @@ export const toolDescriptors = [
   },
   {
     name: "incident_validate",
-    description: "Validate an AI Incident Card JSON document against the v0.1 schema. Enforces conditional rules: status=resolved requires resolved_at; status=withdrawn requires withdrawal block; non-empty regulatory.reported_to requires non-empty regulatory_filing_uris; root_cause.category=other and categories containing 'other' both require the corresponding _other_text fields.",
+    description: "Validate an AI Incident Card JSON document against the published v0.1 JSON Schema. Enforces conditional rules: status=resolved requires resolved_at; status=withdrawn requires withdrawal block; non-empty regulatory.reported_to requires non-empty regulatory_filing_uris; root_cause.category=other and categories containing 'other' both require the corresponding _other_text fields.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -569,7 +569,7 @@ export const toolDescriptors = [
   },
   {
     name: "decision_card_fetch",
-    description: "Fetch an AI Procurement Decision Card from a URL. Returns the parsed, schema-validated JSON document.",
+    description: "Fetch an AI Procurement Decision Card from a URL. Returns the parsed JSON after a partial check.",
     inputSchema: {
       type: "object",
       required: ["url"],
@@ -579,7 +579,7 @@ export const toolDescriptors = [
   },
   {
     name: "decision_card_validate",
-    description: "Validate an AI Procurement Decision Card JSON document against the v0.1 schema. Enforces conditional rules: status=approved-with-conditions and status=rejected-with-remediation require at least one entry in conditions; status=withdrawn requires a withdrawal block; publication.is_public=true requires publication_uri.",
+    description: "Partial check of an AI Procurement Decision Card: required fields and selected rules only, not the full specification. Enforces conditional rules: status=approved-with-conditions and status=rejected-with-remediation require at least one entry in conditions; status=withdrawn requires a withdrawal block; publication.is_public=true requires publication_uri.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -706,7 +706,7 @@ export const toolDescriptors = [
   {
     name: "attestation_verify",
     description:
-      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature over the hash string. Does not verify that the supplied key belongs to the claimed key_url or signer. Public key accepted as 64-char hex or base64.",
+      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. Public key accepted as 64-char hex or base64.",
     inputSchema: {
       type: "object",
       required: ["attestation", "body", "public_key"],
@@ -717,6 +717,7 @@ export const toolDescriptors = [
           required: ["algorithm", "signed_hash", "signature", "key_url", "signed_at"],
           properties: {
             algorithm: { type: "string", maxLength: 512 },
+            hash_profile: { type: "string", maxLength: 512 },
             signed_hash: { type: "string", maxLength: 512 },
             signature: { type: "string", maxLength: 512 },
             key_url: { type: "string", maxLength: 2048 },
@@ -751,7 +752,7 @@ export const toolDescriptors = [
   {
     name: "audit_event_compose",
     description:
-      "Build a ready-to-POST audit-stream-py GovernanceEvent: assigns event_id, computes the canonical hash, links to prev_hash (defaults to 64 zeros for event #1). Kind must be one of the 19 declared event kinds (decision_card_drafted, watch_drifted, request_denied, etc., plus 'other').",
+      "Build a ready-to-POST audit-stream-py GovernanceEvent: assigns event_id, computes the canonical hash, links to prev_hash (defaults to 64 zeros for event #1). Kind must be one of the 22 declared event kinds (decision_card_drafted, watch_drifted, request_denied, etc., plus 'other').",
     inputSchema: {
       type: "object",
       required: ["event_id", "kind", "source"],
@@ -785,7 +786,7 @@ export const toolDescriptors = [
   {
     name: "audit_event_inspect",
     description:
-      "Pretty-print one GovernanceEvent with structural validation: required fields, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?).",
+      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?).",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -956,7 +957,7 @@ export const toolDescriptors = [
   {
     name: "defensetech_check_cui_distribution_statement",
     description:
-      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false.",
+      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false. An unrecognized tier, or a statement without statement_letter and applied_at, reports ok=false.",
     inputSchema: {
       type: "object",
       required: ["cui_categorization"],
@@ -970,7 +971,7 @@ export const toolDescriptors = [
   {
     name: "defensetech_check_itar_us_person",
     description:
-      "Check that an ITAR resource event has US-PERSON-VERIFIED (or AUTHORIZED-FOREIGN-PERSON-WITH-LICENSE + DDTC license number tokenized) on the agent. Per 22 CFR 120.62 / 22 CFR 120.50 deemed-export rule.",
+      "Check that an ITAR resource event has US-PERSON-VERIFIED (or AUTHORIZED-FOREIGN-PERSON-WITH-LICENSE + DDTC license number tokenized) on the agent. Per 22 CFR 120.62 / 22 CFR 120.50 deemed-export rule. An unrecognized export_control_status reports ok=false.",
     inputSchema: {
       type: "object",
       required: ["export_control_status"],
@@ -1021,7 +1022,7 @@ export const toolDescriptors = [
   {
     name: "claims_card_validate",
     description:
-      "Validate an AI Claims Decision Card against the bundled v0.1 structural schema, including required fields, enums, ranges, and attestation field shapes. Returns the first schema issue or { valid, claims_card_id, version }. This does not verify signatures, evidence authenticity, the coverage decision, or legal compliance.",
+      "Partial check of an AI Claims Decision Card: required fields and selected rules only, not the full specification. Covers enums, ranges, attestation field shapes, and that prev_card_hash is null exactly when chain_index is 0. Returns { valid, coverage, claims_card_id, version }, or the first issue. This does not verify signatures, evidence authenticity, the coverage decision, or legal compliance.",
     inputSchema: {
       type: "object",
       required: ["document"],
@@ -1047,7 +1048,7 @@ export const toolDescriptors = [
   {
     name: "claims_card_sign",
     description:
-      "Compute the canonical SHA-256 hash of an AI Claims Decision Card for ed25519 signing. Sorts object keys recursively and excludes attestation.card_hash + attestation.signature before hashing. Returns the 64-char lowercase hex card_hash; caller signs it offline.",
+      "Compute the canonical SHA-256 hash of an AI Claims Decision Card for ed25519 signing. Sorts object keys recursively. The hash covers the whole card except attestation.card_hash and attestation.signature, so the other attestation fields, including chain_index and prev_card_hash, are covered. Returns the 64-char lowercase hex card_hash; caller signs it offline.",
     inputSchema: {
       type: "object",
       required: ["document"],
@@ -1063,7 +1064,7 @@ export const toolDescriptors = [
   {
     name: "claims_card_chain",
     description:
-      "Link a new AI Claims Decision Card to its predecessor: sets attestation.chain_index (prev + 1) and attestation.prev_card_hash. Validates the predecessor hash is 64-char hex and its index is a non-negative integer. Call claims_card_sign next.",
+      "Link a new AI Claims Decision Card to its predecessor: sets attestation.chain_index (prev + 1) and attestation.prev_card_hash. Validates the predecessor hash is 64-char hex and its index is a non-negative integer. Returns the updated card and whether it is complete enough for claims_card_sign.",
     inputSchema: {
       type: "object",
       required: ["card", "prev_card_hash", "prev_chain_index"],
@@ -1076,3 +1077,30 @@ export const toolDescriptors = [
     },
   },
 ];
+
+const REMOTE_NOTE =
+  " When reading from a URL, results are limited to flags, counts and fixed codes unless the operator enables MCP_ALLOW_REMOTE_DATA.";
+
+interface ToolDescriptor {
+  name: string;
+  description: string;
+  inputSchema: { type: "object"; properties?: Record<string, unknown>; [key: string]: unknown };
+  annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+}
+
+/** Tools that can contact another host: any url or origin input, except the URL builders. */
+function readsNetwork(tool: ToolDescriptor): boolean {
+  if (tool.name.endsWith("_well_known_url")) return false;
+  return Object.keys(tool.inputSchema.properties ?? {}).some((key) => /^(origin|url|\w+_url)$/.test(key));
+}
+
+/** Every tool except audit_event_emit is read-only, so hints are derived rather than repeated 74 times. */
+export const toolDescriptors: ToolDescriptor[] = (descriptors as ToolDescriptor[]).map((tool) => {
+  if (tool.annotations) return tool;
+  const openWorldHint = readsNetwork(tool);
+  return {
+    ...tool,
+    description: openWorldHint ? tool.description + REMOTE_NOTE : tool.description,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint },
+  };
+});

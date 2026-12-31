@@ -1,16 +1,17 @@
 import {
   aiIncidentCardSchema,
+  coverageOf,
   aiIncidentIndexSchema,
   type AiIncidentCard,
   type AiIncidentIndex,
 } from "../schemas.js";
-import { errorJson, fetchJson, pretty, stripTrailingSlashes } from "../common.js";
+import { errorJson, fetchJson, pretty, stripTrailingSlashes, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/ai-incidents/";
 const INDEX_PATH = "/.well-known/ai-incidents.json";
 
 export function incidentWellKnownUrl(origin: string, incident_id: string): string {
-  return stripTrailingSlashes(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(incident_id) + ".json";
+  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(incident_id) + ".json";
 }
 
 export function incidentIndexUrl(origin: string): string {
@@ -43,6 +44,7 @@ export async function handleIncidentValidate(args: { document_json: string }): P
     const card = aiIncidentCardSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(aiIncidentCardSchema),
       incident_id: card.incident.id,
       severity: card.incident.severity,
       status: card.incident.status,
@@ -52,7 +54,7 @@ export async function handleIncidentValidate(args: { document_json: string }): P
       permanent_fix: card.mitigation.permanent_fix,
     });
   } catch (err) {
-    return pretty({ valid: false, reason: err instanceof Error ? err.message : String(err) });
+    return pretty({ valid: false, coverage: coverageOf(aiIncidentCardSchema), reason: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -100,7 +102,7 @@ export async function handleIncidentIndexFetch(args: { origin: string }): Promis
   try {
     parsed = await fetchJson(url);
   } catch (err) {
-    throw new Error(`fetch_failed: ${url}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`fetch_failed: ${url}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
 
   // Some vendors serve { "incidents": [...] }; tolerate both.

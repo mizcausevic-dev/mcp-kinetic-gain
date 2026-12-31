@@ -1,4 +1,4 @@
-import { aiEvidenceSchema } from "../schemas.js";
+import { aiEvidenceSchema, coverageOf } from "../schemas.js";
 import { canonicalSha256, errorJson, pretty } from "../common.js";
 
 function parse(document_json: string): ReturnType<typeof aiEvidenceSchema.parse> {
@@ -12,12 +12,14 @@ export async function handleAiEvidenceValidate(args: {
     const ev = parse(args.document_json);
     return pretty({
       valid: true,
+      coverage: coverageOf(aiEvidenceSchema),
       evidence_id: ev.evidence_id,
       synthesis_role: ev.synthesis_role,
     });
   } catch (err) {
     return pretty({
       valid: false,
+      coverage: coverageOf(aiEvidenceSchema),
       reason: err instanceof Error ? err.message : String(err),
     });
   }

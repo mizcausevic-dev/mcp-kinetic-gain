@@ -58,6 +58,7 @@
  *
  * Drop into Claude Desktop / Cursor / any MCP-compatible client via stdio.
  */
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -305,23 +306,24 @@ export const handlers: Record<string, (args: any) => Promise<string>> = {
   defensetech_vault_contract_cross_binding_check: handleDefensetechVaultContractCrossBindingCheck,
 };
 
-// These handlers deliberately return structured errors for invalid inputs or
-// failed live calls. Mark those results as MCP errors so clients cannot treat
-// a failed audit write or an invalid status preview as a successful tool call.
-const structuredErrorTools = new Set([
-  "claims_card_sign",
-  "audit_event_emit",
-  "audit_events_query",
-  "audit_chain_verify_live",
-  "decision_card_infer_status",
+// Handlers return { error } for invalid inputs and failed live calls. Mark those
+// results as MCP errors so clients cannot treat them as a successful tool call.
+// Two groups are not call failures: *_fetch tools return the remote document
+// itself, and a completed check can report a negative verdict through `error`.
+const verdictCodes = new Set([
+  "coppa_violation",
+  "hash_mismatch",
+  "artifact_hash_mismatch",
+  "prompt_hash_mismatch",
 ]);
 
 function isStructuredErrorResult(name: string, result: string): boolean {
-  if (!structuredErrorTools.has(name)) return false;
+  if (name.endsWith("_fetch") && name !== "incident_index_fetch") return false;
   try {
     const value: unknown = JSON.parse(result);
     return typeof value === "object" && value !== null && !Array.isArray(value) &&
-      Object.prototype.hasOwnProperty.call(value, "error");
+      Object.prototype.hasOwnProperty.call(value, "error") &&
+      !verdictCodes.has(String((value as { error: unknown }).error));
   } catch {
     return false;
   }
@@ -398,11 +400,14 @@ async function main(): Promise<void> {
 // Robust entry-point check that works on Windows + Unix. The previous
 // `file://${argv[1]}` string comparison failed on Windows because Node emits
 // `file:///C:/...` (three slashes) for absolute Windows paths.
+// npm links the command on Linux and macOS, so argv[1] is the link while
+// import.meta.url is the real file. Resolve the link before comparing, or the
+// installed command exits 0 without starting.
 const isEntryPoint = (() => {
   const arg = process.argv[1];
   if (!arg) return false;
   try {
-    return pathToFileURL(arg).href === import.meta.url;
+    return pathToFileURL(realpathSync(arg)).href === import.meta.url;
   } catch {
     return false;
   }

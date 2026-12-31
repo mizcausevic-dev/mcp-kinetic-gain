@@ -1,4 +1,4 @@
-import { promptProvenanceSchema } from "../schemas.js";
+import { coverageOf, promptProvenanceSchema } from "../schemas.js";
 import { errorJson, pretty } from "../common.js";
 
 function parse(document_json: string): ReturnType<typeof promptProvenanceSchema.parse> {
@@ -12,12 +12,14 @@ export async function handlePromptProvenanceValidate(args: {
     const doc = parse(args.document_json);
     return pretty({
       valid: true,
+      coverage: coverageOf(promptProvenanceSchema),
       prompt_id: doc.prompt.id,
       version: doc.prompt.version,
     });
   } catch (err) {
     return pretty({
       valid: false,
+      coverage: coverageOf(promptProvenanceSchema),
       reason: err instanceof Error ? err.message : String(err),
     });
   }

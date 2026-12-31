@@ -14,7 +14,7 @@
 //
 // No new runtime deps — uses the same pretty() helper as the other handlers.
 
-import { pretty } from "../common.js";
+import { parseInstant, pretty } from "../common.js";
 
 const SEVENTY_TWO_HOURS_MS = 72 * 60 * 60 * 1000;
 
@@ -27,28 +27,6 @@ const USER_STATUSES = [
   "ts-sci-clearance"
 ] as const;
 
-function parseTimestamp(value: unknown): number | null {
-  if (typeof value !== "string") return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (!match) return null;
-  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
-  const zone = match[7]!;
-  const year = Number(yearText);
-  const month = Number(monthText);
-  const day = Number(dayText);
-  const hour = Number(hourText);
-  const minute = Number(minuteText);
-  const second = Number(secondText);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  const offsetHour = zone === "Z" ? 0 : Number(zone.slice(1, 3));
-  const offsetMinute = zone === "Z" ? 0 : Number(zone.slice(4, 6));
-  if (month < 1 || month > 12 || day < 1 || day > days[month - 1]! ||
-      hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) return null;
-  const time = Date.parse(value);
-  return Number.isFinite(time) ? time : null;
-}
-
 const SPECIFIED_PLUS = new Set([
   "CUI-SPECIFIED",
   "CUI-SPECIFIED-NOFORN",
@@ -58,6 +36,14 @@ const SPECIFIED_PLUS = new Set([
   "CLASSIFIED-TOP-SECRET",
   "SCI"
 ]);
+
+const CUI_TIERS = new Set(["PUBLIC", "CUI-BASIC", ...SPECIFIED_PLUS]);
+const EXPORT_TIERS = new Set(["NOT-EXPORT-CONTROLLED", "EAR-99", "EAR-CCL-RESTRICTED", "ITAR"]);
+
+// Same rule as the audit-stream verifier: a letter and an applied_at, not just any object.
+function hasDistributionStatement(value: any): boolean {
+  return [value?.statement_letter, value?.applied_at].every((v) => typeof v === "string" && v.trim().length > 0);
+}
 
 const KNOWN_INCIDENT_EVENT_TYPES = [
   "dfars-72-hour-cyber-incident",
@@ -137,15 +123,21 @@ export async function handleDefensetechAuditEventCheckInvariants(args: { event: 
   const passed: string[] = [];
 
   // #1 CUI distribution-statement
-  if (e.resource?.cui_categorization && SPECIFIED_PLUS.has(e.resource.cui_categorization)) {
-    if (!e.distribution_statement) errors.push(`#1: CUI tier=${e.resource.cui_categorization} requires distribution_statement (DoDI 5230.24)`);
+  const tier = e.resource?.cui_categorization;
+  if (tier !== undefined && !CUI_TIERS.has(tier)) {
+    errors.push(`#1: unrecognized cui_categorization; expected one of ${[...CUI_TIERS].join(", ")}`);
+  } else if (SPECIFIED_PLUS.has(tier)) {
+    if (!hasDistributionStatement(e.distribution_statement)) errors.push(`#1: CUI tier=${tier} requires distribution_statement with statement_letter and applied_at (DoDI 5230.24)`);
     else passed.push(`#1: distribution_statement present`);
   } else {
     passed.push(`#1: N/A (CUI tier not Specified+)`);
   }
 
   // #2 ITAR us-person verification
-  if (e.resource?.export_control_status === "ITAR") {
+  const exportStatus = e.resource?.export_control_status;
+  if (exportStatus !== undefined && !EXPORT_TIERS.has(exportStatus)) {
+    errors.push(`#2: unrecognized export_control_status; expected one of ${[...EXPORT_TIERS].join(", ")}`);
+  } else if (exportStatus === "ITAR") {
     const verified = e.agent?.human_user_us_person_status === "US-PERSON-VERIFIED";
     const foreignLicensed = e.agent?.human_user_us_person_status === "AUTHORIZED-FOREIGN-PERSON-WITH-LICENSE" &&
       typeof e.agent?.ddtc_export_license_number_tokenized === "string" &&
@@ -161,8 +153,8 @@ export async function handleDefensetechAuditEventCheckInvariants(args: { event: 
     if (!e.dfars_cyber_incident_report_ref?.filed_at) {
       errors.push(`#3: DFARS cyber-incident-flagged event requires dfars_cyber_incident_report_ref.filed_at`);
     } else {
-      const discovered = parseTimestamp(e.discovered_at);
-      const filed = parseTimestamp(e.dfars_cyber_incident_report_ref.filed_at);
+      const discovered = parseInstant(e.discovered_at);
+      const filed = parseInstant(e.dfars_cyber_incident_report_ref.filed_at);
       if (discovered === null || filed === null) {
         errors.push("#3: DFARS clock requires valid timezone-qualified event.discovered_at and filed_at timestamps; event.timestamp is not discovery");
       } else if (filed < discovered) {
@@ -189,8 +181,8 @@ export async function handleDefensetechCheckDfars72hClock(args: {
   if (!args.discovered_at && args.occurred_at) {
     return pretty({ valid: false, within_window: false, reason: "discovered_at_required_occurrence_is_not_discovery", elapsed_hours: null, deadline_hours: 72, overrun_hours: null });
   }
-  const discovered = parseTimestamp(args.discovered_at);
-  const filed = parseTimestamp(args.filed_at);
+  const discovered = parseInstant(args.discovered_at);
+  const filed = parseInstant(args.filed_at);
   if (discovered === null || filed === null) {
     return pretty({ valid: false, within_window: false, reason: "invalid_timestamp", elapsed_hours: null, deadline_hours: 72, overrun_hours: null });
   }
@@ -205,7 +197,8 @@ export async function handleDefensetechCheckDfars72hClock(args: {
     elapsed_hours: Math.round(elapsedH * 100) / 100,
     deadline_hours: 72,
     within_window: elapsedMs <= SEVENTY_TWO_HOURS_MS,
-    overrun_hours: elapsedMs > SEVENTY_TWO_HOURS_MS ? Math.round((elapsedH - 72) * 100) / 100 : 0
+    overrun_hours: elapsedMs > SEVENTY_TWO_HOURS_MS ? Math.round((elapsedH - 72) * 100) / 100 : 0,
+    overrun_seconds: Math.max(0, Math.ceil((elapsedMs - SEVENTY_TWO_HOURS_MS) / 1000))
   });
 }
 
@@ -214,14 +207,23 @@ export async function handleDefensetechCheckCuiDistributionStatement(args: {
   cui_categorization: string;
   distribution_statement?: any;
 }): Promise<string> {
+  if (!CUI_TIERS.has(args.cui_categorization)) {
+    return pretty({
+      cui_categorization: args.cui_categorization,
+      ok: false,
+      applicable: null,
+      rationale: `Unrecognized CUI tier; expected one of ${[...CUI_TIERS].join(", ")}`
+    });
+  }
   const required = SPECIFIED_PLUS.has(args.cui_categorization);
-  const present = Boolean(args.distribution_statement);
+  const present = hasDistributionStatement(args.distribution_statement);
   return pretty({
+    applicable: required,
     cui_categorization: args.cui_categorization,
     distribution_statement_required: required,
     distribution_statement_present: present,
     ok: !required || present,
-    rationale: required ? "DoDI 5230.24 requires distribution statement on Specified+ tier" : "Not required for this CUI tier"
+    rationale: required ? "DoDI 5230.24 requires a distribution statement (statement_letter and applied_at) on Specified+ tier" : "Not required for this CUI tier"
   });
 }
 
@@ -231,6 +233,9 @@ export async function handleDefensetechCheckItarUsPerson(args: {
   human_user_us_person_status?: string;
   ddtc_export_license_number_tokenized?: string;
 }): Promise<string> {
+  if (!EXPORT_TIERS.has(args.export_control_status)) {
+    return pretty({ ok: false, applicable: null, rationale: `Unrecognized export_control_status; expected one of ${[...EXPORT_TIERS].join(", ")}` });
+  }
   if (args.export_control_status !== "ITAR") {
     return pretty({ ok: true, applicable: false, rationale: "Not ITAR — invariant N/A" });
   }
@@ -251,12 +256,13 @@ export async function handleDefensetechCheckItarUsPerson(args: {
 export async function handleDefensetechIncidentClassifyEventType(args: {
   description: string;
 }): Promise<string> {
-  const d = (args.description ?? "").toLowerCase();
+  // Whole words only: "military" must not match "itar".
+  const words = new Set((args.description ?? "").toLowerCase().match(/[a-z0-9]+/g) ?? []);
   const matches = KNOWN_INCIDENT_EVENT_TYPES
     .map((t) => {
       const tokens = t.split("-").filter((x) => x.length >= 4);
-      const score = tokens.reduce((acc, tok) => acc + (d.includes(tok) ? 1 : 0), 0);
-      return { event_type: t, score, tokens_matched: tokens.filter((tok) => d.includes(tok)) };
+      const score = tokens.reduce((acc, tok) => acc + (words.has(tok) ? 1 : 0), 0);
+      return { event_type: t, score, tokens_matched: tokens.filter((tok) => words.has(tok)) };
     })
     .filter((m) => m.score > 0)
     .sort((a, b) => b.score - a.score)

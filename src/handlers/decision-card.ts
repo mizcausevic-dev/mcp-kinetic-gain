@@ -1,10 +1,10 @@
-import { decisionCardSchema, type DecisionCard } from "../schemas.js";
-import { canonicalJsonSha256, fetchJson, pretty, stripTrailingSlashes } from "../common.js";
+import { coverageOf, decisionCardSchema, type DecisionCard } from "../schemas.js";
+import { canonicalJsonSha256, fetchJson, pretty, unsafeNumberReason, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/decisions/";
 
 export function decisionCardWellKnownUrl(origin: string, decision_id: string): string {
-  return stripTrailingSlashes(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(decision_id) + ".json";
+  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(decision_id) + ".json";
 }
 
 async function loadCard(args: {
@@ -33,6 +33,7 @@ export async function handleDecisionCardValidate(args: { document_json: string }
     const card = decisionCardSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(decisionCardSchema),
       decision_id: card.decision_id,
       status: card.decision.status,
       buyer: card.buyer.name,
@@ -45,7 +46,7 @@ export async function handleDecisionCardValidate(args: { document_json: string }
       is_public: card.publication?.is_public ?? false,
     });
   } catch (err) {
-    return pretty({ valid: false, reason: err instanceof Error ? err.message : String(err) });
+    return pretty({ valid: false, coverage: coverageOf(decisionCardSchema), reason: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -60,6 +61,7 @@ export async function handleDecisionCardInspect(args: {
     ? {
         total_criteria: card.criteria.rubric.length,
         pass: card.criteria.rubric.filter((r) => r.result === "pass").length,
+        pass_with_condition: card.criteria.rubric.filter((r) => r.result === "pass-with-condition").length,
         partial: card.criteria.rubric.filter((r) => r.result === "partial").length,
         fail: card.criteria.rubric.filter((r) => r.result === "fail").length,
         n_a: card.criteria.rubric.filter((r) => r.result === "n/a").length,
@@ -229,8 +231,10 @@ export async function handleDecisionCardSignatureCheck(args: {
   document_json?: string;
   url?: string;
 }): Promise<string> {
-  const card = await loadCard(args);
-  const signatures = card.signatures ?? [];
+  // Hash the document as supplied, not the schema-parsed copy.
+  const raw = args.document_json ? JSON.parse(args.document_json) : args.url ? await fetchJson(args.url) : undefined;
+  if (raw === undefined) throw new Error("must provide either `url` or `document_json`");
+  const signatures = decisionCardSchema.parse(raw).signatures ?? [];
 
   if (signatures.length === 0) {
     return pretty({
@@ -240,7 +244,9 @@ export async function handleDecisionCardSignatureCheck(args: {
   }
 
   // Compute the canonical hash of the body excluding signatures.
-  const bodyWithoutSignatures: DecisionCard = { ...card, signatures: undefined };
+  const { signatures: _omitted, ...bodyWithoutSignatures } = raw as Record<string, unknown>;
+  const unsafe = unsafeNumberReason(bodyWithoutSignatures);
+  if (unsafe) return pretty({ error: `document ${unsafe}` });
   const expected_hash = canonicalJsonSha256(bodyWithoutSignatures);
 
   return pretty({

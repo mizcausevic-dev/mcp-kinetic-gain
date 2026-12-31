@@ -11,7 +11,10 @@
  *     "signed_at":   "2026-05-15T00:00:00Z"
  *   }
  *
- * The signature is over the UTF-8 bytes of `signed_hash` (the hash string,
+ * v0.2 envelopes add "hash_profile": "jcs-rfc8785-v1" and sign the ASCII prefix
+ * `hash-attestation/v2`, a NUL byte, then RFC 8785 JSON of the other five fields.
+ *
+ * For v0.1 the signature is over the UTF-8 bytes of `signed_hash` (the hash string,
  * not the raw hash bytes). The verifier recomputes the canonical-JSON
  * hash of the body and matches it against `signed_hash` before checking
  * the signature.
@@ -21,9 +24,12 @@
  */
 import { verifyAsync } from "@noble/ed25519";
 
-import { canonicalJsonSha256, pretty } from "../common.js";
+import { canonicalJson, canonicalJsonSha256, pretty, unsafeNumberReason } from "../common.js";
+
+const JCS_PROFILE = "jcs-rfc8785-v1";
 
 interface Attestation {
+  hash_profile?: string;
   algorithm: string;
   signed_hash: string;
   signature: string;
@@ -41,6 +47,8 @@ export async function handleAttestationCanonicalHash(args: {
   if (args.body === undefined || args.body === null) {
     return pretty({ error: "`body` is required" });
   }
+  const unsafe = unsafeNumberReason(args.body);
+  if (unsafe) return pretty({ error: `body ${unsafe}` });
   const hash = canonicalJsonSha256(args.body);
   return pretty({ hash });
 }
@@ -69,6 +77,12 @@ export async function handleAttestationVerify(args: {
   if (args.body === undefined || args.body === null) {
     return pretty({ ok: false, reason: "`body` is required" });
   }
+
+  if (att.hash_profile !== undefined && att.hash_profile !== JCS_PROFILE) {
+    return pretty({ ok: false, reason: `unsupported hash_profile: ${att.hash_profile}` });
+  }
+  const unsafe = unsafeNumberReason(args.body);
+  if (unsafe) return pretty({ ok: false, reason: `body ${unsafe}` });
 
   const actual = canonicalJsonSha256(args.body);
   if (actual !== att.signed_hash) {
@@ -109,7 +123,17 @@ export async function handleAttestationVerify(args: {
     });
   }
 
-  const messageBytes = new TextEncoder().encode(att.signed_hash);
+  const messageBytes = new TextEncoder().encode(
+    att.hash_profile === undefined
+      ? att.signed_hash
+      : "hash-attestation/v2\0" + canonicalJson({
+          algorithm: att.algorithm,
+          hash_profile: att.hash_profile,
+          signed_hash: att.signed_hash,
+          key_url: att.key_url,
+          signed_at: att.signed_at,
+        }),
+  );
   let ok: boolean;
   try {
     ok = await verifyAsync(signatureBytes, messageBytes, publicKeyBytes);
@@ -126,6 +150,8 @@ export async function handleAttestationVerify(args: {
     ok: true,
     signature_valid_for_supplied_key: true,
     key_identity_verified: false,
+    // v0.1 signs only the hash, so its key_url and signed_at can be altered.
+    metadata_signed: att.hash_profile !== undefined,
     key_url: att.key_url,
     signed_at: att.signed_at,
   });
@@ -144,6 +170,7 @@ export async function handleAttestationInspect(args: {
   return pretty({
     valid_envelope: true,
     algorithm: att.algorithm,
+    hash_profile: att.hash_profile ?? null,
     signed_hash: att.signed_hash,
     signed_at: att.signed_at,
     key_url: att.key_url,
@@ -165,7 +192,11 @@ function parseAttestation(raw: unknown): Attestation | { error: string } {
       return { error: `attestation.${key} must be a non-empty string` };
     }
   }
+  if (a.hash_profile !== undefined && typeof a.hash_profile !== "string") {
+    return { error: "attestation.hash_profile must be a string when present" };
+  }
   return {
+    ...(a.hash_profile === undefined ? {} : { hash_profile: a.hash_profile as string }),
     algorithm: a.algorithm as string,
     signed_hash: a.signed_hash as string,
     signature: a.signature as string,

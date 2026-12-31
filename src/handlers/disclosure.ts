@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   studentDisclosureSchema,
+  coverageOf,
   type StudentDisclosure,
 } from "../schemas.js";
 import { canonicalSha256, errorJson, pretty } from "../common.js";
@@ -23,6 +24,7 @@ export async function handleDisclosureValidate(args: {
     const doc = loadDisclosure(args.document_json);
     return pretty({
       valid: true,
+      coverage: coverageOf(studentDisclosureSchema),
       disclosure_id: doc.disclosure_id,
       ai_used: doc.ai_used,
       assistance_extent: doc.assistance_extent ?? null,
@@ -31,6 +33,7 @@ export async function handleDisclosureValidate(args: {
   } catch (err) {
     return pretty({
       valid: false,
+      coverage: coverageOf(studentDisclosureSchema),
       reason: err instanceof Error ? err.message : String(err),
     });
   }
@@ -165,9 +168,9 @@ export async function handleDisclosureVerifyPromptHash(args: {
 }
 
 /**
- * Best-effort policy posture summary. Until the Classroom AI AUP spec lands,
- * this surfaces whether the disclosure declares compliance and where the AUP
- * lives. Future versions will fetch and cross-check against the AUP itself.
+ * Best-effort policy posture summary. This surfaces
+ * whether the disclosure declares compliance and where the AUP lives. It does
+ * not fetch the AUP; aup_check_compliance compares the two documents.
  */
 export async function handleDisclosureAupCheck(args: {
   document_json: string;
@@ -187,6 +190,6 @@ export async function handleDisclosureAupCheck(args: {
     reason: doc.policy_compliant?.reason ?? null,
     status,
     note:
-      "Pairs with the forthcoming Classroom AI AUP spec; v0.3 of this tool reports declared posture only and does not fetch the AUP.",
+      "Reports the declared posture only and does not fetch the AUP. Use aup_check_compliance to compare the disclosure with the policy.",
   });
 }

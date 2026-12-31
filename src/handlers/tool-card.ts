@@ -1,8 +1,8 @@
-import { mcpToolCardSchema } from "../schemas.js";
-import { errorJson, fetchJson, pretty, stripTrailingSlashes } from "../common.js";
+import { coverageOf, mcpToolCardSchema } from "../schemas.js";
+import { errorJson, fetchJson, pretty, wellKnownOrigin } from "../common.js";
 
 export function toolCardWellKnownUrl(mcp_server_origin: string, tool_name: string): string {
-  return `${stripTrailingSlashes(mcp_server_origin)}/.well-known/mcp-tools/${encodeURIComponent(tool_name)}.json`;
+  return `${wellKnownOrigin(mcp_server_origin)}/.well-known/mcp-tools/${encodeURIComponent(tool_name)}.json`;
 }
 
 async function loadDoc(args: {
@@ -85,11 +85,12 @@ export async function handleToolCardValidate(args: {
     const doc = mcpToolCardSchema.parse(JSON.parse(args.document_json));
     return pretty({
       valid: true,
+      coverage: coverageOf(mcpToolCardSchema),
       tool_name: doc.tool.name,
       server_id: doc.tool.server_id,
       version: doc.tool.version,
     });
   } catch (err) {
-    return pretty({ valid: false, reason: err instanceof Error ? err.message : String(err) });
+    return pretty({ valid: false, coverage: coverageOf(mcpToolCardSchema), reason: err instanceof Error ? err.message : String(err) });
   }
 }

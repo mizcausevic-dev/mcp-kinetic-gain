@@ -4,6 +4,59 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-31
+
+### Fixed: the command did not start on Linux or macOS
+
+- Running `npx mcp-kinetic-gain` or a global install on Linux or macOS exited with code 0 and no output, in every version since 0.1.0. npm starts commands there through a link, and the start check compared the link with the real file. Windows and `node dist/server.js` were not affected. CI now installs the packed release and runs the linked command.
+
+### Fixed: checks that reported the wrong result
+
+- `audit_chain_verify` and `audit_event_inspect` accepted an event whose payload had been replaced by an array or string, or that carried extra fields. Both now reject it.
+- Audit event hashes now match `audit-stream-py` for non-ASCII text and small floats. A payload with whole-number floats (`1.0`) still cannot be checked here; the result says so.
+- `decision_card_signature_check` returned a hash that did not match the card without its signatures.
+- `aup_check_compliance` compared dates as text, so a policy written with another UTC offset could read as open or expired by mistake. A policy whose window cannot be read is now refused.
+- `defensetech_check_cui_distribution_statement`, `defensetech_check_itar_us_person` and `defensetech_audit_event_check_invariants` passed unknown or misspelled categories. They now fail. A distribution statement needs `statement_letter` and `applied_at`.
+- `defensetech_incident_classify_event_type` matched inside words ("military" matched "itar").
+- `defensetech_check_dfars_72h_clock` adds `overrun_seconds`, since a one-second overrun rounded to 0 hours.
+- `tutor_card_subject_check` missed an excluded topic inside a longer query and accepted a blank query.
+- `decision_card_inspect` counts `pass-with-condition`.
+- `claims_card_chain` returns the updated card, drops any old hash and signature, and sets `ready_for_signing` only when the card is complete.
+- `claims_card_sign` orders number-like keys the same way as the other hash tools. Its description now states what the hash covers: the whole card except `attestation.card_hash` and `attestation.signature`, so `chain_index`, `prev_card_hash` and the other attestation fields are covered.
+- Hash tools refuse integers above 2^53 - 1, which JSON parsing rounds.
+
+### Added
+
+- `attestation_verify` supports v0.2 envelopes (`hash_profile: jcs-rfc8785-v1`), names unsupported profiles, and reports `metadata_signed`.
+- `audit_event_compose` accepts the three `tool_invocation_*` kinds (22 in total).
+- Every tool carries read-only and network hints. Tools that read a URL say that results are limited by default.
+- Restricted results include fixed codes such as `claim_not_found`, so found and not found can be told apart.
+
+### Changed
+
+- Invalid input that returns `error` now also sets `isError`. Completed checks with a negative result, such as `coppa_violation`, do not.
+- All `*_well_known_url` tools require an HTTPS origin without credentials, path or query.
+- `validate` fails when any listed path matches no file, rejects unknown options, supports `--help`, accepts a byte order mark, and escapes control characters so document text cannot inject GitHub Actions commands.
+
+### Changed: validation
+
+The `*_validate` tools and the `validate` command claimed to check documents against the v0.1 schemas but were much looser. Documents that passed 0.13 can now fail.
+
+- **Coverage is stated.** Every `*_validate` result has `coverage`. `"published schema"` means the JSON Schema from the public spec repository decided the result. `"partial"` means required fields and selected rules only. The command marks a partial pass with `(partial check)`.
+- **Checked against the published JSON Schema:** AEO, Prompt Provenance, Agent Card, AI Evidence and AI Incident Card. All tools that read these documents apply it. For all five, these are now rejected: any version other than `0.1`, malformed URIs and dates, empty required strings, and unknown keys. Also rejected:
+  - AEO: unknown entity or verification types, malformed claim ids, and `signature` or `endpoint` audit modes without their required fields.
+  - Prompt Provenance: missing `lineage`, `authorship` or `approval`; a malformed id, version or hash; a `parent` without `derivation` and `change_summary`; `deprecated` without a `deprecation` block.
+  - Agent Card: missing `capabilities.tools`; unknown role, side-effect, behavior or environment values; `autonomous` without `incident_response_uri`.
+  - AI Evidence: a malformed `content_hash`, `confidence` outside 0 to 1, unknown source, selector or retrieval types, and a missing `selector_value`.
+  - AI Incident Card: a malformed id and duplicate entries in lists that must be unique.
+- **Newly accepted:** AI Incident Cards with `aviation_profile`.
+- **Returned in full:** tools that return one of these five documents no longer drop valid fields they did not know.
+- **Still partial:** MCP Tool Card, AI Tutor Card, Student AI Disclosure, Classroom AI AUP, Clinical AI Disclosure, AI Procurement Decision Card and AI Claims Decision Card. Two of them gained checks:
+  - Classroom AI AUP: `effective_at` and `expires_at` must be ISO date-times with an offset. Expiry is compared with the start as a point in time, so a valid window written with two offsets is no longer refused.
+  - AI Claims Decision Card: `prev_card_hash` must be 64 lowercase hex characters, null when `chain_index` is 0 and present otherwise.
+- Error lists stop at 100 entries. Documents with more than 5,000 values report the first error only.
+- New direct dependencies: `ajv` and `ajv-formats`. Both were already installed through the MCP SDK, at the same versions.
+
 ## [0.13.1] - 2026-12-31
 
 Documentation and pinned-version release. Tool behavior is unchanged from 0.13.0.
