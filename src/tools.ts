@@ -294,7 +294,7 @@ const descriptors = [
   },
   {
     name: "tutor_card_subject_check",
-    description: "Classify a topic against the tutor's subject scope. Returns one of: primary, included, excluded, unknown, with the matched term when applicable.",
+    description: "Classify a topic against the tutor's subject scope. Returns one of: primary, included, excluded, unknown, with the matched term when applicable. covered is true only when listed terms account for every significant word of the query. A partial match returns covered=false with reason 'partial' and the unmatched words, or 'possible exclusion' when it shares a word with an excluded topic. Compares words only, so treat the result as a hint, not a safety decision.",
     inputSchema: {
       type: "object",
       required: ["query"],

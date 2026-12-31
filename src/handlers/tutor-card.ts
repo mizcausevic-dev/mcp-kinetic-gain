@@ -1,5 +1,5 @@
 import { coverageOf, tutorCardDisclosureSchema, tutorCardSchema, type TutorCard } from "../schemas.js";
-import { errorJson, fetchJson, pretty } from "../common.js";
+import { errorJson, fetchJson, pretty, pluralKey } from "../common.js";
 import { isIP } from "node:net";
 
 const WELL_KNOWN_PREFIX = "/.well-known/tutors/";
@@ -65,33 +65,53 @@ function checkCoppa(card: TutorCard) {
   };
 }
 
-const phrase = (s: string) => ` ${(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+const STOPWORDS = new Set(["a", "an", "and", "for", "in", "of", "on", "or", "the", "to", "with"]);
+
+/** Significant words of a term. "C++" and "C#" stay whole, and accents stay on their letters. */
+function words(text: string): string[] {
+  const all = text.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+(?:[+#]+(?![\p{L}\p{N}+#]))?/gu) ?? [];
+  const significant = all.filter((word) => !STOPWORDS.has(word));
+  return significant.length ? significant : all;
+}
+
+const contains = (outer: string[], inner: string[]) =>
+  inner.length > 0 && ` ${outer.join(" ")} `.includes(` ${inner.join(" ")} `);
 
 /**
  * Topic-coverage classifier: primary | included | excluded | unknown.
- * A listed term named inside the query wins ("graphic violence" hits an excluded
- * "violence"), then a query that is only part of a listed term. Exclusions are
- * checked first at each step.
+ * `covered` is true only when listed terms account for every significant word
+ * of the query. When a match is partial, one word shared with an excluded topic
+ * is enough to report a possible exclusion.
  */
 function checkSubject(card: TutorCard, query: string) {
-  const q = phrase(query);
-  if (!q.trim()) throw new Error("query must contain at least one letter or number");
-  const scopes = [
-    ["excluded", card.subject_scope.topics_excluded ?? []],
-    ["primary", card.subject_scope.primary_subjects],
-    ["included", card.subject_scope.topics_included ?? []],
-  ] as const;
-  const tests = [
-    (t: string) => q.includes(phrase(t)),
-    (t: string) => phrase(t).includes(q),
+  const q = words(query);
+  if (!q.length) throw new Error("query must contain at least one letter or number");
+  // Plural endings dropped, so an excluded "weapons" also stops "weapon".
+  const loose = q.map(pluralKey);
+  const excluded = (card.subject_scope.topics_excluded ?? []).map((term) => ({ term, words: words(term).map(pluralKey) }));
+  const listed = [
+    ...card.subject_scope.primary_subjects.map((term) => ({ classification: "primary" as const, term, words: words(term) })),
+    ...(card.subject_scope.topics_included ?? []).map((term) => ({ classification: "included" as const, term, words: words(term) })),
   ];
-  for (const matches of tests) {
-    for (const [classification, terms] of scopes) {
-      const term = terms.find((t) => phrase(t).trim() && matches(t));
-      if (term) return { covered: classification !== "excluded", classification, matched_term: term };
-    }
-  }
-  return { covered: false, classification: "unknown" as const, matched_term: null };
+  const result = (covered: boolean, classification: "primary" | "included" | "excluded", term: string) =>
+    ({ covered, classification, matched_term: term });
+
+  const named = excluded.find((t) => contains(loose, t.words));
+  if (named) return result(false, "excluded", named.term);
+  const exact = listed.find((t) => t.words.join(" ") === q.join(" "));
+  if (exact) return result(true, exact.classification, exact.term);
+  const broader = excluded.find((t) => contains(t.words, loose));
+  if (broader) return result(false, "excluded", broader.term);
+
+  const inside = listed.filter((t) => contains(q, t.words));
+  const match = listed.find((t) => contains(t.words, q)) ?? inside[0];
+  if (!match) return { covered: false, classification: "unknown" as const, matched_term: null };
+  const matched = new Set([match, ...inside].flatMap((t) => t.words));
+  const unmatched_words = [...new Set(q)].filter((word) => !matched.has(word));
+  const shared = excluded.find((t) => t.words.some((word) => !STOPWORDS.has(word) && loose.includes(word)));
+  if (shared) return { ...result(false, "excluded", shared.term), reason: "possible exclusion", unmatched_words };
+  if (unmatched_words.length) return { ...result(false, match.classification, match.term), reason: "partial", unmatched_words };
+  return result(true, match.classification, match.term);
 }
 
 export async function handleTutorCardWellKnownUrl(args: {

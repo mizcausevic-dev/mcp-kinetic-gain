@@ -520,6 +520,16 @@ export function unsafeNumberReason(value: unknown, rawText?: string): string | n
   return null;
 }
 
+/**
+ * Drops an English plural ending. The result is a key, not a word: compare it
+ * only with another key ("theory" and "theories" both give "theori").
+ */
+export function pluralKey(word: string): string {
+  let key = word;
+  if (key.length > 3 && !/(?:ss|us|is)$/.test(key)) key = key.replace(/(?<=ss|x|ch|sh)es$|s$/, "");
+  return key.length > 4 ? key.replace(/e$/, "").replace(/y$/, "i") : key;
+}
+
 /** Bytes of standard base64 (line breaks and missing padding allowed), or null when the text is anything else. */
 export function decodeBase64(text: string): Buffer | null {
   const compact = text.replace(/[\r\n]/g, "");

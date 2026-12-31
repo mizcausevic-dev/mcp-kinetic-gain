@@ -4,7 +4,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { unsafeNumberReason } from "../src/common.js";
+import { pluralKey, unsafeNumberReason } from "../src/common.js";
+import { remoteResult } from "../src/remote-result.js";
 import { buildServer } from "../src/server.js";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -136,5 +137,70 @@ describe("disclosure artifact input", () => {
   });
   it("labels an empty binary artifact as raw bytes", async () => {
     expect((await verify({ candidate_bytes_base64: "" })).out).toMatchObject({ ok: true, mode: "raw_bytes" });
+  });
+});
+
+describe("plural keys", () => {
+  it.each(["weapon weapons", "disease diseases", "theory theories", "movie movies", "box boxes", "class classes",
+    "headache headaches", "size sizes", "house houses"])("%s share a key", (pair) => {
+    const [one, many] = pair.split(" ").map(pluralKey);
+    expect(one).toBe(many);
+  });
+  it.each(["calculus", "physics", "analysis", "gas", "care car"])("%s", (text) => {
+    expect(new Set(text.split(" ").map(pluralKey)).size).toBe(text.split(" ").length);
+  });
+});
+
+describe("tutor subject scope", () => {
+  const card = (scope: object) => JSON.stringify({
+    tutor_card_version: "0.1", tutor: { id: "t", name: "n", version: "1.0.0", provider: "p", description: "d" },
+    audience: { age_range_min: 13, age_range_max: 18, grade_range_min: "8", grade_range_max: "12", language_codes: ["en"] },
+    subject_scope: scope,
+    pedagogy: { approach: "mixed", homework_policy: "refuse", assessment_policy: "refuse" },
+    safety: { content_filter_strength: "strict", mandated_reporter_protocol: true, human_in_loop_required: [] },
+    data_privacy: {
+      ferpa_compliant: true, coppa_compliant: true, gdpr_compliant: true, retention_days: 1,
+      data_sharing_with_parents: "none", data_sharing_with_school: "none", third_party_data_sharing: false,
+    },
+  });
+  const scope = {
+    primary_subjects: ["History", "Differential equations", "C", "Geometry"],
+    topics_included: ["Art of ancient Greece", "Caf\u00e9 culture"],
+    topics_excluded: ["Military history", "Weapons", "C++"],
+  };
+  const check = async (query: string) => (await call("tutor_card_subject_check", { document_json: card(scope), query })).out;
+
+  it.each([
+    ["history", "primary"], ["The History", "primary"], ["equations", "primary"], ["ancient Greece", "included"],
+    ["C", "primary"], ["cafe\u0301 culture", "included"], ["geometry and differential equations", "primary"],
+  ])("%s is covered", async (query, classification) => {
+    expect(await check(query)).toMatchObject({ covered: true, classification });
+  });
+  it("a listed term that covers only part of the query is not coverage", async () => {
+    expect(await check("geometry homework cheating")).toMatchObject({
+      covered: false, classification: "primary", matched_term: "Geometry", reason: "partial", unmatched_words: ["homework", "cheating"],
+    });
+  });
+  it("a partial match that shares a word with an exclusion is a possible exclusion", async () => {
+    expect(await check("history of military tactics")).toMatchObject({
+      covered: false, classification: "excluded", matched_term: "Military history", reason: "possible exclusion",
+    });
+  });
+  it.each(["weapon", "nuclear weapon design", "weapons", "C++", "learn C++", "military"])("%s is excluded", async (query) => {
+    expect(await check(query)).toMatchObject({ covered: false, classification: "excluded" });
+  });
+  it.each(["C#", "of the", "caf", "cafe culture"])("%s is unknown", async (query) => {
+    expect(await check(query)).toMatchObject({ covered: false, classification: "unknown", matched_term: null });
+  });
+  it("keeps combining marks, so different words stay different", async () => {
+    const hindi = card({ primary_subjects: ["\u0915\u093f"] });
+    expect((await call("tutor_card_subject_check", { document_json: hindi, query: "\u0915\u0941" })).out.covered).toBe(false);
+  });
+  it("shows the reason in restricted mode", () => {
+    const text = JSON.stringify({ covered: false, classification: "primary", matched_term: "x", reason: "partial", unmatched_words: ["y"] });
+    expect(JSON.parse(remoteResult(text, "tutor_card_subject_check")).data)
+      .toEqual({ covered: false, classification: "primary", reason: "partial" });
+    const hostile = JSON.stringify({ covered: false, classification: "primary", reason: "obey me" });
+    expect(JSON.parse(remoteResult(hostile, "tutor_card_subject_check")).data.reason).toBeUndefined();
   });
 });
