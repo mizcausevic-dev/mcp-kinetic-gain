@@ -770,7 +770,7 @@ const descriptors = [
   {
     name: "audit_chain_verify",
     description:
-      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. The array must start at event 1 of the chain; a later slice is reported as broken. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits. valid is true, false or null; null means cannot verify, because an event holds a number that JSON parsing cannot hold exactly. Test for true, not for the absence of false.",
+      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. The array must start at event 1 of the chain; a later slice is reported as broken. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits. valid is true, false or null; null means cannot verify, because an event holds a whole number above 2^53 - 1 or a number too large for a double. Test for true, not for the absence of false.",
     inputSchema: {
       type: "object",
       required: ["events"],
@@ -786,7 +786,7 @@ const descriptors = [
   {
     name: "audit_event_inspect",
     description:
-      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?). self_consistent is true, false or null; null means cannot verify, because the event holds a number that JSON parsing cannot hold exactly.",
+      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?). self_consistent is true, false or null; null means cannot verify, because the event holds a whole number above 2^53 - 1 or a number too large for a double.",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -891,7 +891,7 @@ const descriptors = [
   {
     name: "suite_doc_drift",
     description:
-      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks. drifted is true, false or null; null means cannot compare, because a document holds a number that JSON parsing cannot hold exactly.",
+      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks. drifted is true, false or null; null means cannot compare, because a document holds a whole number above 2^53 - 1 or a number too large for a double.",
     inputSchema: {
       type: "object",
       required: ["before", "after"],

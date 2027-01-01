@@ -98,7 +98,7 @@ Checks are stricter, so some documents and inputs that used to pass now fail. Th
 
 Some checks returned a pass or a fail when they could not tell. They now return `null` with a reason:
 
-- `audit_chain_verify`, `audit_event_inspect`, `attestation_verify` and `suite_doc_drift`, when a document holds a number that JSON parsing has already changed (a whole number above 2^53 - 1, or a number too large for a double). Tools that only compute a hash return an error instead. RFC 8785 allows such numbers, so these tools do not cover every RFC 8785 document. Send large numbers as strings. A number too small for a double is already 0 when a tool receives a parsed object, so only `decision_card_signature_check`, which reads the text, can report it.
+- `audit_chain_verify`, `audit_event_inspect`, `attestation_verify` and `suite_doc_drift`, when a document holds a number that JSON parsing has already changed (a whole number above 2^53 - 1, or a number too large for a double). Tools that only compute a hash return an error instead. RFC 8785 allows such numbers, so these tools do not cover every RFC 8785 document. Send large numbers as strings. They cannot see what parsing hides: a repeated key (the last one wins) or extra digits in a decimal. A number too small for a double is already 0 when a tool receives a parsed object, so only `decision_card_signature_check`, which reads the text, can report it.
 - `defensetech_audit_event_check_invariants` and `defensetech_summarize_cmmc_evidence_bundle`, when a check does not apply or meets a value it does not know.
 
 Test for `true`, not for the absence of `false`. `tutor_card_subject_check` returns `covered: true` only when listed terms account for every significant word of the query.
