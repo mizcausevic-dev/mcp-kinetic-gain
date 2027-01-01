@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the packed tarball the way a user does and run the linked command.
 set -euo pipefail
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 want="mcp-kinetic-gain v$(node -p "require('$root/package.json').version")"
 tmp="$(mktemp -d)"
 tgz="$(cd "$root" && npm pack --silent --ignore-scripts --pack-destination "$tmp" | tail -n 1)"

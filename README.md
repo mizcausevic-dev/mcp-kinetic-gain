@@ -94,7 +94,7 @@ Fetch tools exist for AEO, AI Tutor Cards, Classroom AI AUP, Clinical AI Cards, 
 
 Checks are stricter, so some documents and inputs that used to pass now fail. The [changelog](CHANGELOG.md) lists each change. A tool that returns `error` for invalid input now also sets `isError: true`.
 
-### What changed in 0.14.1
+### What changed in 0.15.0
 
 Some checks returned a pass or a fail when they could not tell. They now return `null` with a reason:
 
@@ -135,13 +135,13 @@ The DefenseTech 72-hour clock uses the time an incident was **discovered**, not 
 Use the exact version below. Update clients to handle restricted and omitted results. Remove any caller-supplied audit source.
 
 ```bash
-npm install -g mcp-kinetic-gain@0.14.1
+npm install -g mcp-kinetic-gain@0.15.0
 ```
 
 Or run without installing via `npx`:
 
 ```bash
-npx mcp-kinetic-gain@0.14.1
+npx mcp-kinetic-gain@0.15.0
 ```
 
 For a controlled deployment, pin a reviewed package version in the client config (`mcp-kinetic-gain@<version>`) and upgrade deliberately.
@@ -155,7 +155,7 @@ Add to your `claude_desktop_config.json` (macOS: `~/Library/Application Support/
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.14.1"]
+      "args": ["-y", "mcp-kinetic-gain@0.15.0"]
     }
   }
 }
@@ -174,7 +174,7 @@ Tools that fetch a remote document, such as `aeo_inspect`, return a restricted s
   "mcpServers": {
     "kinetic-gain-read": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.14.1"],
+      "args": ["-y", "mcp-kinetic-gain@0.15.0"],
       "env": { "MCP_ALLOW_REMOTE_DATA": "true" }
     }
   }
@@ -189,20 +189,20 @@ The same binary doubles as a Suite JSON validator outside any MCP host. Useful i
 
 ```bash
 # Validate a single document
-npx mcp-kinetic-gain@0.14.1 validate path/to/ai-entity.json
+npx mcp-kinetic-gain@0.15.0 validate path/to/ai-entity.json
 
 # Validate a tree of well-known files
-npx mcp-kinetic-gain@0.14.1 validate ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.15.0 validate ".well-known/**/*.json"
 
 # Multiple paths or globs
-npx mcp-kinetic-gain@0.14.1 validate cards/clinical-*.json cards/incident-*.json
+npx mcp-kinetic-gain@0.15.0 validate cards/clinical-*.json cards/incident-*.json
 
 # Fail when a file is not a Suite document
-npx mcp-kinetic-gain@0.14.1 validate --strict ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.15.0 validate --strict ".well-known/**/*.json"
 
 # Other commands
-npx mcp-kinetic-gain@0.14.1 --version
-npx mcp-kinetic-gain@0.14.1 --help
+npx mcp-kinetic-gain@0.15.0 --version
+npx mcp-kinetic-gain@0.15.0 --help
 ```
 
 The CLI auto-detects which Suite spec each file belongs to via its top-level version field (`aeo_version`, `clinical_ai_card_version`, `aup_version`, etc.) and checks it with the same validators the MCP tools use. AEO, Prompt Provenance, Agent Card, AI Evidence and AI Incident Card files are checked against the published JSON Schema. The other seven specs get a partial check (required fields and selected rules only), and a passing file is marked `(partial check)`. Output is GitHub-Actions-aware: when `GITHUB_ACTIONS=true`, failures emit `::error::` workflow commands so they surface as PR annotations.

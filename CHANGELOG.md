@@ -4,7 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
-## [0.14.1] - 2026-12-31
+## [0.15.0] - 2026-12-31
+
+### What callers must change
+
+- Test verdicts with `=== true`. `valid` (`audit_chain_verify`), `self_consistent` (`audit_event_inspect`), `ok` (`attestation_verify`, `defensetech_audit_event_check_invariants`), `drifted` (`suite_doc_drift`) and both CMMC `invariant_checks` can now be `null`, which means the check could not be made.
+- In `defensetech_audit_event_check_invariants`, read checks that do not apply from `not_evaluated`. They are no longer in `passed`.
+- Send `aeo_fetch`, `aeo_inspect`, `aeo_get_claim` and `incident_index_fetch` an origin only. One with a path is refused.
+- Do not expect `covered: true` from `tutor_card_subject_check` on a partial match. It returns `covered: false` with a reason.
+- Expect `validate` to fail on a misspelled version field that it used to skip.
 
 ### Corrected: the 0.14.0 note about large integers
 

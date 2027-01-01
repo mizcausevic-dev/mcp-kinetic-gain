@@ -21,7 +21,7 @@ const descriptors = [
   // --------------------------------------------------------------------------
   {
     name: "aeo_fetch",
-    description: "Fetch the full AEO Protocol declaration at an origin's /.well-known/aeo.json. Returns labeled untrusted data or a size summary if over budget.",
+    description: "Fetch the full AEO Protocol declaration at an origin's /.well-known/aeo.json. Returns labeled untrusted data or a size summary if over budget. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin"],
@@ -33,7 +33,7 @@ const descriptors = [
   },
   {
     name: "aeo_inspect",
-    description: "Return a structured summary of an AEO declaration: entity, source/verification counts, claim IDs, audit mode. Cheaper than aeo_fetch for context-window-constrained agents.",
+    description: "Return a structured summary of an AEO declaration: entity, source/verification counts, claim IDs, audit mode. Cheaper than aeo_fetch for context-window-constrained agents. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin"],
@@ -45,7 +45,7 @@ const descriptors = [
   },
   {
     name: "aeo_get_claim",
-    description: "Extract a single AEO claim by ID. Returns the claim object or a not-found error listing available claim IDs.",
+    description: "Extract a single AEO claim by ID. Returns the claim object or a not-found error listing available claim IDs. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin", "claim_id"],
@@ -540,7 +540,7 @@ const descriptors = [
   },
   {
     name: "incident_index_fetch",
-    description: "HEADLINE TOOL, fetch a vendor's /.well-known/ai-incidents.json index and return a procurement-friendly summary: total count, breakdown by severity, breakdown by status, IDs sorted by disclosed_at descending. The cheapest way for a CISO or procurement reviewer to scan a vendor's incident history.",
+    description: "HEADLINE TOOL, fetch a vendor's /.well-known/ai-incidents.json index and return a procurement-friendly summary: total count, breakdown by severity, breakdown by status, IDs sorted by disclosed_at descending. The cheapest way for a CISO or procurement reviewer to scan a vendor's incident history. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin"],
@@ -706,7 +706,7 @@ const descriptors = [
   {
     name: "attestation_verify",
     description:
-      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. Returns ok=null (cannot verify) when the body holds a whole number above 2^53 - 1 or a number too large for a double; a null body is refused. Public key accepted as 64-char hex or base64.",
+      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. ok is true, false or null; null means cannot verify, because the body holds a whole number above 2^53 - 1 or a number too large for a double. Test for true, not for the absence of false. A null body is refused. Public key accepted as 64-char hex or base64.",
     inputSchema: {
       type: "object",
       required: ["attestation", "body", "public_key"],
@@ -770,7 +770,7 @@ const descriptors = [
   {
     name: "audit_chain_verify",
     description:
-      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. The array must start at event 1 of the chain; a later slice is reported as broken. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits. valid is null (cannot verify) when an event holds a number that JSON parsing cannot hold exactly.",
+      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. The array must start at event 1 of the chain; a later slice is reported as broken. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits. valid is true, false or null; null means cannot verify, because an event holds a number that JSON parsing cannot hold exactly. Test for true, not for the absence of false.",
     inputSchema: {
       type: "object",
       required: ["events"],
@@ -786,7 +786,7 @@ const descriptors = [
   {
     name: "audit_event_inspect",
     description:
-      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?). self_consistent is null when the event holds a number that JSON parsing cannot hold exactly.",
+      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?). self_consistent is true, false or null; null means cannot verify, because the event holds a number that JSON parsing cannot hold exactly.",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -891,7 +891,7 @@ const descriptors = [
   {
     name: "suite_doc_drift",
     description:
-      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks. drifted is null when a document holds a number that JSON parsing cannot hold exactly.",
+      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks. drifted is true, false or null; null means cannot compare, because a document holds a number that JSON parsing cannot hold exactly.",
     inputSchema: {
       type: "object",
       required: ["before", "after"],
@@ -932,7 +932,7 @@ const descriptors = [
   {
     name: "defensetech_audit_event_check_invariants",
     description:
-      "Run three deterministic DefenseTech event checks: CUI distribution-statement presence, ITAR status with tokenized license for an authorized foreign person, and a 72-hour discovery-to-filing interval. The last check requires event.discovered_at; event.timestamp is not a substitute. Returns ok + errors + passed + not_evaluated. ok is null when no check applied, for example on an empty event. Not a legal compliance determination.",
+      "Run three deterministic DefenseTech event checks: CUI distribution-statement presence, ITAR status with tokenized license for an authorized foreign person, and a 72-hour discovery-to-filing interval. The last check requires event.discovered_at; event.timestamp is not a substitute. Returns ok + errors + passed + not_evaluated. ok is true, false or null; null means no check applied, for example on an empty event. Checks that do not apply are in not_evaluated, not passed. Test for true, not for the absence of false. Not a legal compliance determination.",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -986,7 +986,7 @@ const descriptors = [
   {
     name: "defensetech_incident_classify_event_type",
     description:
-      "Given a freeform description of a defense-AI incident, classify it into one of the 22 DefenseTech Incident Card event_type values (DFARS cyber / CUI spillage / ITAR violation / foreign-person breach / classified misuse / NISPOM insider-threat / CMMC POA&M / AI-tool supply-chain / etc.). Returns top 3 candidates with token-match scoring. best_match is null on a tie.",
+      "Given a freeform description of a defense-AI incident, classify it into one of the 22 DefenseTech Incident Card event_type values (DFARS cyber / CUI spillage / ITAR violation / foreign-person breach / classified misuse / NISPOM insider-threat / CMMC POA&M / AI-tool supply-chain / etc.). Returns top 3 candidates with token-match scoring. best_match is null on a tie or when nothing matches.",
     inputSchema: {
       type: "object",
       required: ["description"],
@@ -997,7 +997,7 @@ const descriptors = [
   {
     name: "defensetech_summarize_cmmc_evidence_bundle",
     description:
-      "Summarize a CMMC L2/L3 readiness evidence bundle: target level, assessment mode, evidence count, family coverage count, outcome distribution, orphan-failure count (not-satisfied without poam_ref), SPRS evidence presence, and quick invariant checks for POA&M traceability + SPRS-when-7019/7020-in-scope. A check that could not be evaluated is null, with the reason in not_evaluated; unknown outcomes and clauses are listed.",
+      "Summarize a CMMC L2/L3 readiness evidence bundle: target level, assessment mode, evidence count, family coverage count, outcome distribution, orphan-failure count (not-satisfied without poam_ref), SPRS evidence presence, and quick invariant checks for POA&M traceability + SPRS-when-7019/7020-in-scope. Each invariant check is true, false or null; null means it could not be evaluated, with the reason in not_evaluated. Test for true, not for the absence of false. Unknown outcomes and clauses are listed.",
     inputSchema: {
       type: "object",
       required: ["bundle"],

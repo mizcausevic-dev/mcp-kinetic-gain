@@ -1,4 +1,4 @@
-/** Regression tests for wrong or misleading results fixed in 0.14.1. */
+/** Regression tests for wrong or misleading results fixed in 0.15.0. */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
