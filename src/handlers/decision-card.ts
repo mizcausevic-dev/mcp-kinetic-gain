@@ -1,10 +1,10 @@
 import { coverageOf, decisionCardSchema, type DecisionCard } from "../schemas.js";
-import { canonicalJsonSha256, fetchJson, pretty, unsafeNumberReason, wellKnownOrigin } from "../common.js";
+import { canonicalJsonSha256, fetchJson, pathId, pretty, unsafeNumberReason, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/decisions/";
 
 export function decisionCardWellKnownUrl(origin: string, decision_id: string): string {
-  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(decision_id) + ".json";
+  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + pathId(decision_id) + ".json";
 }
 
 async function loadCard(args: {

@@ -13,12 +13,6 @@ import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from "un
 
 const ACCEPT_HEADER = "application/aeo+json, application/json";
 
-export function stripTrailingSlashes(s: string): string {
-  let end = s.length;
-  while (end > 0 && s.charCodeAt(end - 1) === 47) end -= 1;
-  return end === s.length ? s : s.slice(0, end);
-}
-
 /**
  * SSRF guard for every fetchJson() call across all 20 url/origin-accepting
  * tools. This is the single choke point: every handler in src/handlers goes
@@ -579,9 +573,9 @@ export function parseInstant(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-/** An ISO date (2026-01-31) or a date-time with an offset. */
-export function isDateOrInstant(value: unknown): boolean {
-  return typeof value === "string" && (parseInstant(value) !== null || parseInstant(value + "T00:00:00Z") !== null);
+/** Milliseconds for a date-time with an offset, or for an ISO date (2026-01-31) at midnight UTC, or null. */
+export function parseDateOrInstant(value: unknown): number | null {
+  return typeof value === "string" ? parseInstant(value) ?? parseInstant(value + "T00:00:00Z") : null;
 }
 
 /** Letters and digits only, for spotting a different case or separator. */
@@ -601,8 +595,19 @@ export function withinEdits(a: string, b: string, max: number): boolean {
   return row[b.length]! <= max;
 }
 
+/** An ID for a well-known path, percent-encoded. A blank or invisible ID would name a file nobody can publish. */
+export function pathId(id: string): string {
+  if (!id.trim() || /\p{C}/u.test(id)) throw new TypeError("ID must not be blank or contain control or invisible characters");
+  return encodeURIComponent(id);
+}
+
+/** Origin to fetch a well-known file from. Plain HTTP is left to the destination check in fetchJson. */
+export function fetchOrigin(origin: string): string {
+  return wellKnownOrigin(origin, ["https:", "http:"]);
+}
+
 /** Origin for a well-known URL: HTTPS scheme, host and port only. */
-export function wellKnownOrigin(origin: string): string {
+export function wellKnownOrigin(origin: string, protocols = ["https:"]): string {
   let parsed: URL;
   try {
     parsed = new URL(origin);
@@ -610,8 +615,8 @@ export function wellKnownOrigin(origin: string): string {
     throw new TypeError("origin must be an absolute HTTPS origin URL");
   }
   if (
-    parsed.protocol !== "https:" || parsed.username || parsed.password ||
-    /[^/]/.test(parsed.pathname) || parsed.search || parsed.hash
+    !protocols.includes(parsed.protocol) || parsed.username || parsed.password ||
+    /[^/]/.test(parsed.pathname) || /[?#]/.test(origin)
   ) {
     throw new TypeError("origin must be an HTTPS origin without credentials, path, query, or fragment");
   }

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer, handlers } from "../src/server.js";
-import { __allowFetchTargetForTests, canonicalSha256, stripTrailingSlashes } from "../src/common.js";
+import { __allowFetchTargetForTests, canonicalSha256 } from "../src/common.js";
 import {
   dispatchCli,
   escapeWorkflowCommandData,
@@ -16,20 +16,6 @@ import {
   runValidate,
   PACKAGE_VERSION,
 } from "../src/cli.js";
-
-describe("shared URL utilities", () => {
-  it("strips every trailing slash without changing internal slashes", () => {
-    expect(stripTrailingSlashes("https://example.com/path///")).toBe("https://example.com/path");
-    expect(stripTrailingSlashes("https://example.com/path")).toBe("https://example.com/path");
-    expect(stripTrailingSlashes("////")).toBe("");
-  });
-
-  it("handles adversarial slash runs in linear time", () => {
-    expect(stripTrailingSlashes(`https://example.com${"/".repeat(250_000)}`)).toBe(
-      "https://example.com",
-    );
-  });
-});
 
 // ----------------------------------------------------------------------------
 // Test fixtures

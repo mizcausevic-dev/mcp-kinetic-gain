@@ -36,7 +36,7 @@ function project(data: unknown, tool: string): Record<string, unknown> {
   if (!data || typeof data !== "object") return {};
   const fields = data as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const key of ["ok", "valid", "valid_envelope", "verified", "matches", "count", "checked",
+  for (const key of ["ok", "valid", "valid_envelope", "verified", "matches", "count", "checked", "first_break_at",
     "allowed", "covered", "has_signature"]) {
     const value = fields[key];
     if (typeof value === "boolean" || Number.isSafeInteger(value)) out[key] = value;

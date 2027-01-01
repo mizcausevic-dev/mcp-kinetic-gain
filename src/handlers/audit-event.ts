@@ -25,7 +25,7 @@
  */
 import { createHash } from "node:crypto";
 
-import { pretty, unsafeNumberReason } from "../common.js";
+import { parseInstant, pretty, unsafeNumberReason } from "../common.js";
 
 const GENESIS_HASH = "0".repeat(64);
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -100,6 +100,9 @@ export async function handleAuditEventCompose(args: {
   const prev_hash = args.prev_hash ?? GENESIS_HASH;
   if (typeof prev_hash !== "string" || !HEX64.test(prev_hash)) {
     return pretty({ error: "`prev_hash` must be a 64-char hex string" });
+  }
+  if (args.timestamp !== undefined && parseInstant(args.timestamp) === null) {
+    return pretty({ error: "`timestamp` must be an ISO date-time with an offset, such as 2026-05-15T03:14:15+00:00" });
   }
   const unsafe = unsafeNumberReason([args.event_id, args.payload]);
   if (unsafe) return pretty({ error: `event ${unsafe}` });

@@ -1,5 +1,5 @@
 import { aeoDocumentSchema } from "../schemas.js";
-import { errorJson, fetchJson, pretty, stripTrailingSlashes } from "../common.js";
+import { errorJson, fetchJson, fetchOrigin, pretty } from "../common.js";
 import { isIP } from "node:net";
 
 export const AEO_WELL_KNOWN_PATH = "/.well-known/aeo.json";
@@ -23,11 +23,8 @@ export function aeoWellKnownUrl(origin: string): string {
 
 const AEO_FETCH_MAX_BYTES = 1_000_000; // generous for a JSON declaration doc, far beyond any legitimate size
 
-// Fetch dispatch retains the existing URL shape for the loopback fixture and
-// callers. fetchJson independently enforces the network destination boundary.
-// Tightening fetch-origin semantics needs a separate compatibility review.
 function aeoFetchUrl(origin: string): string {
-  return stripTrailingSlashes(origin) + AEO_WELL_KNOWN_PATH;
+  return fetchOrigin(origin) + AEO_WELL_KNOWN_PATH;
 }
 
 export async function handleAeoFetch(args: { origin: string }): Promise<string> {

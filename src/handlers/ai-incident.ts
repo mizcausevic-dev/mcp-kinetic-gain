@@ -5,17 +5,17 @@ import {
   type AiIncidentCard,
   type AiIncidentIndex,
 } from "../schemas.js";
-import { errorJson, fetchJson, pretty, stripTrailingSlashes, wellKnownOrigin } from "../common.js";
+import { errorJson, fetchJson, fetchOrigin, parseDateOrInstant, pathId, pretty, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/ai-incidents/";
 const INDEX_PATH = "/.well-known/ai-incidents.json";
 
 export function incidentWellKnownUrl(origin: string, incident_id: string): string {
-  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(incident_id) + ".json";
+  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + pathId(incident_id) + ".json";
 }
 
 export function incidentIndexUrl(origin: string): string {
-  return stripTrailingSlashes(origin) + INDEX_PATH;
+  return fetchOrigin(origin) + INDEX_PATH;
 }
 
 async function loadCard(args: {
@@ -128,8 +128,10 @@ export async function handleIncidentIndexFetch(args: { origin: string }): Promis
     if (e.status) byStatus[e.status] = (byStatus[e.status] ?? 0) + 1;
   }
 
+  // Compare instants: offsets make text order wrong. Unreadable dates go last.
+  const time = (e: AiIncidentIndex[number]) => parseDateOrInstant(e.disclosed_at) ?? Number.MIN_SAFE_INTEGER;
   const sortedIds = [...entries]
-    .sort((a, b) => (b.disclosed_at ?? "").localeCompare(a.disclosed_at ?? ""))
+    .sort((a, b) => time(b) - time(a))
     .map((e) => ({ id: e.id, severity: e.severity ?? null, status: e.status ?? null, disclosed_at: e.disclosed_at ?? null }));
 
   return pretty({

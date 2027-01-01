@@ -1079,7 +1079,7 @@ const descriptors = [
 ];
 
 const REMOTE_NOTE =
-  " When reading from a URL, results are limited to flags, counts and fixed codes unless the operator enables MCP_ALLOW_REMOTE_DATA.";
+  " When reading from a URL or service, results are limited to flags, counts and fixed codes unless the operator enables MCP_ALLOW_REMOTE_DATA.";
 
 interface ToolDescriptor {
   name: string;
@@ -1088,8 +1088,9 @@ interface ToolDescriptor {
   annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 }
 
-/** Tools that can contact another host: any url or origin input, except the URL builders. */
+/** Tools that can contact another host: any url or origin input except the URL builders, and the live audit reads. */
 function readsNetwork(tool: ToolDescriptor): boolean {
+  if (tool.name === "audit_events_query" || tool.name === "audit_chain_verify_live") return true;
   if (tool.name.endsWith("_well_known_url")) return false;
   return Object.keys(tool.inputSchema.properties ?? {}).some((key) => /^(origin|url|\w+_url)$/.test(key));
 }

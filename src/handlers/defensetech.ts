@@ -14,7 +14,7 @@
 //
 // No new runtime deps — uses the same pretty() helper as the other handlers.
 
-import { isDateOrInstant, parseInstant, pluralKey, pretty, squash, withinEdits } from "../common.js";
+import { parseDateOrInstant, parseInstant, pluralKey, pretty, squash, withinEdits } from "../common.js";
 
 const SEVENTY_TWO_HOURS_MS = 72 * 60 * 60 * 1000;
 
@@ -42,7 +42,7 @@ const EXPORT_TIERS = new Set(["NOT-EXPORT-CONTROLLED", "EAR-99", "EAR-CCL-RESTRI
 
 // DoDI 5230.24 statements run from A to F.
 function hasDistributionStatement(value: any): boolean {
-  return typeof value?.statement_letter === "string" && /^[A-F]$/.test(value.statement_letter) && isDateOrInstant(value.applied_at);
+  return typeof value?.statement_letter === "string" && /^[A-F]$/.test(value.statement_letter) && parseDateOrInstant(value.applied_at) !== null;
 }
 
 const CYBER_INCIDENT_KIND = "defensetech.dfars.cyber-incident-flagged";

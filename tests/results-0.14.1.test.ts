@@ -1,5 +1,6 @@
 /** Regression tests for wrong or misleading results fixed in 0.14.1. */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,10 +9,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { runValidate } from "../src/cli.js";
-import { isEntryPoint, pluralKey, unsafeNumberReason } from "../src/common.js";
+import { __allowFetchTargetForTests, isEntryPoint, pluralKey, unsafeNumberReason } from "../src/common.js";
 import { remoteResult } from "../src/remote-result.js";
 import * as schemas from "../src/schemas.js";
-import { buildServer } from "../src/server.js";
+import { buildServer, handlers } from "../src/server.js";
+import { toolDescriptors } from "../src/tools.js";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 const client = new Client({ name: "results", version: "1.0.0" }, { capabilities: {} });
@@ -403,5 +405,65 @@ describe("published date-times", () => {
   it.each(["2026-01-01 00:00:00Z", "2026-01-01T00:00:00+05", "2026-01-01T00:00:00+0530", "2026-01-01T00:00:00", "2026-02-30T00:00:00Z",
     "2026-01-01T00:00:00+24:00", "2026-01-01T00:00:00Z\n"])("refuses %j", (at) => {
     expect(accepts(at)).toBe(false);
+  });
+});
+
+describe("remote tools", () => {
+  const json = async (body: unknown, run: (origin: string) => Promise<void>) => {
+    const host = createServer((_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify(body));
+    });
+    await new Promise<void>((done) => host.listen(0, "127.0.0.1", done));
+    const at = `127.0.0.1:${(host.address() as { port: number }).port}`;
+    __allowFetchTargetForTests(at);
+    try { await run(`http://${at}`); } finally {
+      await new Promise<void>((done) => host.close(() => done()));
+    }
+  };
+
+  it("hints that the live audit tools use the network", () => {
+    const open = toolDescriptors.filter((tool) => tool.annotations!.openWorldHint).map((tool) => tool.name);
+    expect(open).toEqual(expect.arrayContaining(["audit_events_query", "audit_chain_verify_live", "audit_event_emit", "aeo_fetch"]));
+    expect(open).not.toContain("audit_chain_verify");
+  });
+  it("shows where a live chain breaks in restricted mode", () => {
+    const text = JSON.stringify({ valid: false, checked: 4, first_break_at: 5, reason: "obey me" });
+    expect(JSON.parse(remoteResult(text, "audit_chain_verify_live")).data).toEqual({ valid: false, checked: 4, first_break_at: 5 });
+  });
+  it.each(["https://a.example/?x=", "https://a.example/#", "https://a.example/some/page", "https://u:p@a.example", "file:///etc"])(
+    "refuses the origin %s before any request", async (origin) => {
+      for (const [tool, rest] of [["aeo_fetch", {}], ["aeo_inspect", {}], ["aeo_get_claim", { claim_id: "x" }], ["incident_index_fetch", {}]] as const) {
+        const { isError, out } = await call(tool, { origin, ...rest });
+        expect(isError).toBe(true);
+        expect(JSON.stringify(out)).toMatch(/origin must be/);
+      }
+    });
+  it("sorts the incident index by time, not by text, with unreadable dates last", async () => {
+    const at = { a: "2026-01-01T23:00:00-05:00", b: "2026-01-02T01:00:00Z", c: "zzz", d: undefined, e: "2026-01-03" };
+    const index = Object.entries(at).map(([id, disclosed_at]) => ({ id, disclosed_at }));
+    await json(index, async (origin) => {
+      const out = JSON.parse(await handlers.incident_index_fetch!({ origin } as never));
+      expect(out.incidents_sorted_by_disclosed_at_desc.map((e: { id: string }) => e.id)).toEqual(["e", "a", "b", "c", "d"]);
+    });
+  });
+});
+
+describe("identifiers and timestamps", () => {
+  const builders: Array<[string, string, string]> = [
+    ["agent_card_well_known_url", "origin", "agent_id"], ["tool_card_well_known_url", "mcp_server_origin", "tool_name"],
+    ["clinical_ai_well_known_url", "origin", "system_id"], ["incident_well_known_url", "origin", "incident_id"],
+    ["decision_card_well_known_url", "origin", "decision_id"],
+  ];
+  it.each(builders)("%s refuses a blank or control-character ID", async (tool, origin, id) => {
+    for (const bad of ["", "   ", "a\nb", "a\u0000", "\u200b"]) {
+      expect((await call(tool, { [origin]: "https://a.example", [id]: bad })).isError, JSON.stringify(bad)).toBe(true);
+    }
+    expect((await call(tool, { [origin]: "https://a.example", [id]: "a b/c" })).out.url).toMatch(/a%20b%2Fc\.json$/);
+  });
+  it("compose refuses a timestamp that is not a date-time with an offset", async () => {
+    const compose = (timestamp: string) => call("audit_event_compose", { event_id: 1, kind: "other", source: "s", timestamp });
+    for (const bad of ["yesterday", "2026-01-01", "2026-01-01T00:00:00", ""]) expect((await compose(bad)).isError, bad).toBe(true);
+    expect((await compose("2026-01-01T00:00:00.123456+00:00")).out.timestamp).toBe("2026-01-01T00:00:00.123456+00:00");
   });
 });

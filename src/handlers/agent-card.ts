@@ -1,8 +1,8 @@
 import { agentCardSchema, coverageOf } from "../schemas.js";
-import { errorJson, fetchJson, pretty, wellKnownOrigin } from "../common.js";
+import { errorJson, fetchJson, pathId, pretty, wellKnownOrigin } from "../common.js";
 
 export function agentCardWellKnownUrl(origin: string, agent_id: string): string {
-  return `${wellKnownOrigin(origin)}/.well-known/agents/${encodeURIComponent(agent_id)}.json`;
+  return `${wellKnownOrigin(origin)}/.well-known/agents/${pathId(agent_id)}.json`;
 }
 
 async function loadDoc(args: {
