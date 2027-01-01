@@ -488,6 +488,19 @@ export function canonicalJson(value: unknown): string {
 const UNSAFE_INTEGER = "integer exceeds the safe range (2^53 - 1); send it as a string";
 const OUT_OF_RANGE = "number is too large or too small for a JSON double; send it as a string";
 
+/** Number literals in JSON text, as written. Strings are skipped, so digits inside one do not count. */
+function* numberTokens(json: string): Generator<string> {
+  for (let i = 0; i < json.length; i++) {
+    if (json[i] === '"') {
+      for (i++; i < json.length && json[i] !== '"'; i++) if (json[i] === "\\") i++;
+    } else if (/[-\d]/.test(json[i]!)) {
+      const start = i;
+      while (/[-+.\deE]/.test(json[i + 1] ?? "")) i++;
+      yield json.slice(start, i + 1);
+    }
+  }
+}
+
 /**
  * Reason a value cannot be hashed or compared faithfully, or null. Integers
  * beyond 2^53 lose digits when JSON is parsed, and a number too large for a
@@ -496,13 +509,11 @@ const OUT_OF_RANGE = "number is too large or too small for a JSON double; send i
  * turned into a harmless-looking 0 or 1.
  */
 export function unsafeNumberReason(value: unknown, rawText?: string): string | null {
-  // Skip strings first, so digits inside one are not read as a number.
-  for (const [token] of rawText?.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? []) {
-    if (token[0] === '"') continue;
+  for (const token of rawText === undefined ? [] : numberTokens(rawText)) {
     const number = Number(token);
-    const digits = token.replace(/[eE].*$/, "");
-    if (!Number.isFinite(number) || (number === 0 && /[1-9]/.test(digits))) return OUT_OF_RANGE;
-    if (Number.isInteger(number) && !/[eE]/.test(token) && /\.\d*[1-9]/.test(token)) {
+    const [mantissa = ""] = token.split(/e/i);
+    if (!Number.isFinite(number) || (number === 0 && /[1-9]/.test(mantissa))) return OUT_OF_RANGE;
+    if (Number.isInteger(number) && mantissa === token && /[1-9]/.test(mantissa.split(".")[1] ?? "")) {
       return "number has more digits than a JSON double holds; send it as a string";
     }
   }
@@ -547,7 +558,7 @@ export function decodeBase64(text: string): Buffer | null {
   const bytes = Buffer.from(compact, "base64");
   // Buffer.from skips what it cannot read, so compare with its own encoding.
   const canonical = bytes.toString("base64");
-  return compact === canonical || compact === canonical.replace(/=+$/, "") ? bytes : null;
+  return compact === canonical || compact === canonical.replaceAll("=", "") ? bytes : null;
 }
 
 /** Milliseconds for an ISO date-time with an explicit offset, or null. */
