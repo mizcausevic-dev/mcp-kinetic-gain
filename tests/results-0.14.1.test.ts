@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runValidate } from "../src/cli.js";
 import { isEntryPoint, pluralKey, unsafeNumberReason } from "../src/common.js";
 import { remoteResult } from "../src/remote-result.js";
+import * as schemas from "../src/schemas.js";
 import { buildServer } from "../src/server.js";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -355,5 +356,52 @@ describe("start check", () => {
     expect(isEntryPoint(join(dir, "gone"), self)).toBe(false);
     expect(isEntryPoint(fileURLToPath(import.meta.url), self)).toBe(false);
     expect(isEntryPoint(undefined, self)).toBe(false);
+  });
+});
+
+describe("validation error size", () => {
+  const long = "k".repeat(200_000);
+  const partial = {
+    tool_card_validate: schemas.mcpToolCardSchema, tutor_card_validate: schemas.tutorCardSchema,
+    disclosure_validate: schemas.studentDisclosureSchema, aup_validate: schemas.classroomAupSchema,
+    clinical_ai_validate: schemas.clinicalAiCardSchema, decision_card_validate: schemas.decisionCardSchema,
+    claims_card_validate: schemas.claimsCardSchema, unsigned_claims_card: schemas.unsignedClaimsCardSchema,
+    incident_index: schemas.aiIncidentIndexSchema,
+  };
+  const all = {
+    ...partial, aeo: schemas.aeoDocumentSchema, prompt: schemas.promptProvenanceSchema, agent: schemas.agentCardSchema,
+    evidence: schemas.aiEvidenceSchema, incident: schemas.aiIncidentCardSchema,
+  };
+  it.each(Object.entries(all))("%s bounds keys it echoes", (_name, schema) => {
+    for (const doc of [{ [long]: 1 }, Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`k${i}`, 1])), [{ [long]: 1 }], Array(50_000).fill({})]) {
+      const result = schema.safeParse(doc);
+      if (result.success) continue;
+      expect(result.error.issues.length).toBeLessThanOrEqual(102);
+      expect(result.error.message.length).toBeLessThan(64_000);
+    }
+  });
+  it("stops at 100 issues and says how many are left", () => {
+    const { issues } = schemas.aiIncidentIndexSchema.safeParse(Array(1_000).fill({})).error!;
+    expect(issues).toHaveLength(101);
+    expect(issues[0]!.path).toEqual([0, "id"]);
+    expect(issues.at(-1)!.message).toMatch(/^900 more schema errors not shown/);
+  });
+  it("keeps the full report of a small document", () => {
+    const { issues } = schemas.decisionCardSchema.safeParse({ decision_card_version: "0.1", extra: 1 }).error!;
+    expect(issues.map((issue) => issue.code)).toContain("unrecognized_keys");
+    expect(issues.find((issue) => issue.path[0] === "rationale")!.message).toMatch(/expected string/);
+  });
+});
+
+describe("published date-times", () => {
+  const evidence = JSON.parse(readFileSync(new URL("./fixtures/specs/aiEvidence/supporting-citation.json", import.meta.url), "utf8"));
+  const accepts = (fetched_at: string) =>
+    schemas.aiEvidenceSchema.safeParse({ ...evidence, source: { ...evidence.source, fetched_at } }).success;
+  it.each(["2026-01-01T00:00:00Z", "2026-01-01t00:00:00.5z", "2026-01-01T00:00:00-05:30", "2016-12-31T23:59:60Z"])("accepts %s", (at) => {
+    expect(accepts(at)).toBe(true);
+  });
+  it.each(["2026-01-01 00:00:00Z", "2026-01-01T00:00:00+05", "2026-01-01T00:00:00+0530", "2026-01-01T00:00:00", "2026-02-30T00:00:00Z",
+    "2026-01-01T00:00:00+24:00", "2026-01-01T00:00:00Z\n"])("refuses %j", (at) => {
+    expect(accepts(at)).toBe(false);
   });
 });

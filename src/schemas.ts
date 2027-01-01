@@ -39,6 +39,8 @@ const addFormats = addFormatsModule.default;
 // A hostile document can break thousands of constraints at once. Report enough
 // to act on without echoing a response proportional to the input.
 const MAX_ISSUES = 100;
+const MAX_ISSUE_CHARS = 32_000;
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}... (${text.length} characters)` : text);
 
 // Ajv's allErrors mode re-copies its error list for every invalid array item,
 // so its cost is quadratic. Larger documents stop at the first error.
@@ -66,6 +68,8 @@ function hasMoreNodesThan(limit: number, doc: unknown): boolean {
   return false;
 }
 
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
 function compile(schema: JsonSchema, allErrors: boolean): ValidateFunction {
   const ajv = new Ajv2020({
     allErrors,
@@ -74,6 +78,9 @@ function compile(schema: JsonSchema, allErrors: boolean): ValidateFunction {
     strictTypes: false,
   });
   addFormats(ajv);
+  // ajv-formats also takes a space for the "T" and offsets such as +05, which RFC 3339 does not allow.
+  const { validate: isDateTime } = addFormats.get("date-time") as { validate: (text: string) => boolean };
+  ajv.addFormat("date-time", (text: string) => RFC3339.test(text) && isDateTime(text));
   // Ajv compares items pairwise unless their type is declared inline, which
   // lets a 1 MB fetched array block the process for minutes. Same semantics,
   // linear time.
@@ -117,22 +124,54 @@ function issueMessage({ keyword, params, message }: ErrorObject): string {
   }
 }
 
+/** Every validator reports through here, so no document can make the error text grow with its size. */
+function report(ctx: z.RefinementCtx, issues: Array<z.core.$ZodIssue | { code: "custom"; path: PropertyKey[]; message: string }>): void {
+  let shown = 0;
+  let chars = 0;
+  for (const issue of issues.slice(0, MAX_ISSUES)) {
+    const bounded = {
+      // Nested reports of a failed union repeat the document; its own message is enough.
+      ...Object.fromEntries(Object.entries(issue).filter(([, value]) => typeof value !== "object")),
+      ...("keys" in issue ? { keys: issue.keys.slice(0, 20).map((key) => clip(key, 256)) } : {}),
+      path: issue.path.slice(0, 32).map((key) => (typeof key === "string" ? clip(key, 256) : key)),
+      message: clip(issue.message, 500),
+    };
+    chars += JSON.stringify(bounded).length;
+    if (shown > 0 && chars > MAX_ISSUE_CHARS) break;
+    ctx.addIssue(bounded as Parameters<typeof ctx.addIssue>[0]);
+    shown++;
+  }
+  if (issues.length > shown) {
+    ctx.addIssue({ code: "custom", message: `${issues.length - shown} more schema errors not shown` });
+  }
+}
+
+/** The same schema with a bounded error report. */
+function capped<S extends z.ZodType>(schema: S) {
+  return z.unknown().transform((doc, ctx): z.output<S> => {
+    const result = schema.safeParse(doc);
+    if (result.success) return result.data;
+    report(ctx, result.error.issues);
+    return z.NEVER;
+  });
+}
+
 /**
  * A zod schema whose verdict is the published JSON Schema plus `rules`. The
  * parsed value is the input itself, so valid fields are never dropped.
  */
 function published<T>(schema: JsonSchema, rules?: Rules<T>) {
   let verdict: ValidateFunction | undefined;
-  let report: ValidateFunction | undefined;
+  let listAll: ValidateFunction | undefined;
   const schemaWithRules = z.custom<T>().superRefine((doc, ctx) => {
     verdict ??= compile(schema, false);
     let errors: ErrorObject[] = [];
     if (!verdict(doc)) {
       errors = verdict.errors ?? [];
       if (!hasMoreNodesThan(MAX_NODES_FOR_ALL_ERRORS, doc)) {
-        report ??= compile(schema, true);
-        report(doc);
-        errors = report.errors ?? errors;
+        listAll ??= compile(schema, true);
+        listAll(doc);
+        errors = listAll.errors ?? errors;
       }
     }
 
@@ -142,12 +181,7 @@ function published<T>(schema: JsonSchema, rules?: Rules<T>) {
 
     // "if" only restates that a branch failed; the branch's own error is listed.
     const reportable = errors.filter((error) => error.keyword !== "if");
-    for (const error of reportable.slice(0, MAX_ISSUES)) {
-      ctx.addIssue({ code: "custom", path: issuePath(error, doc), message: issueMessage(error) });
-    }
-    if (reportable.length > MAX_ISSUES) {
-      ctx.addIssue({ code: "custom", message: `${reportable.length - MAX_ISSUES} more schema errors not shown` });
-    }
+    report(ctx, reportable.map((error) => ({ code: "custom", path: issuePath(error, doc), message: issueMessage(error) })));
   });
   publishedValidators.add(schemaWithRules);
   return schemaWithRules;
@@ -371,7 +405,7 @@ export const aiEvidenceSchema = published<AiEvidence>(publishedSchemas.aiEvidenc
 // ----------------------------------------------------------------------------
 // MCP Tool Card
 // ----------------------------------------------------------------------------
-export const mcpToolCardSchema = z.object({
+export const mcpToolCardSchema = capped(z.object({
   tool_card_version: z.string(),
   tool: z.object({
     server_id: z.string(),
@@ -411,13 +445,13 @@ export const mcpToolCardSchema = z.object({
       measurement_window: z.string().optional(),
     })
     .optional(),
-});
+}));
 export type McpToolCard = z.infer<typeof mcpToolCardSchema>;
 
 // ----------------------------------------------------------------------------
 // AI Tutor Card (EdTech extension of the Suite)
 // ----------------------------------------------------------------------------
-export const tutorCardDisclosureSchema = z
+export const tutorCardDisclosureSchema = capped(z
   .object({
     tutor_card_version: z.string(),
     tutor: z.object({
@@ -495,7 +529,7 @@ export const tutorCardDisclosureSchema = z
       })
       .optional(),
   })
-  .strict();
+  .strict());
 export const tutorCardSchema = tutorCardDisclosureSchema.superRefine((card, context) => {
   if (card.audience.age_range_min > card.audience.age_range_max) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["audience", "age_range_max"], message: "Maximum age must not be less than minimum age." });
@@ -511,7 +545,7 @@ export type TutorCard = z.infer<typeof tutorCardSchema>;
 // ----------------------------------------------------------------------------
 const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 
-export const studentDisclosureSchema = z
+export const studentDisclosureSchema = capped(z
   .object({
     disclosure_version: z.string(),
     disclosure_id: z.string().min(1),
@@ -682,7 +716,7 @@ export const studentDisclosureSchema = z
         message: "roles contains 'other' but roles_other_text is missing",
       });
     }
-  });
+  }));
 
 export type StudentDisclosure = z.infer<typeof studentDisclosureSchema>;
 
@@ -705,7 +739,7 @@ const ROLE_ENUM = [
   "other",
 ] as const;
 
-export const classroomAupSchema = z
+export const classroomAupSchema = capped(z
   .object({
     aup_version: z.string(),
     policy_id: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/),
@@ -851,14 +885,14 @@ export const classroomAupSchema = z
         });
       }
     }
-  });
+  }));
 
 export type ClassroomAup = z.infer<typeof classroomAupSchema>;
 
 // ----------------------------------------------------------------------------
 // Clinical AI Disclosure (HealthTech extension)
 // ----------------------------------------------------------------------------
-export const clinicalAiCardSchema = z
+export const clinicalAiCardSchema = capped(z
   .object({
     clinical_ai_card_version: z.string(),
     system: z.object({
@@ -1030,7 +1064,7 @@ export const clinicalAiCardSchema = z
         message: `bias_audit_uri is required when: ${triggers.join(", ")}`,
       });
     }
-  });
+  }));
 
 export type ClinicalAiCard = z.infer<typeof clinicalAiCardSchema>;
 
@@ -1178,7 +1212,7 @@ function aiIncidentCardRules(doc: AiIncidentCard, ctx: z.RefinementCtx): void {
 export const aiIncidentCardSchema = published<AiIncidentCard>(publishedSchemas.aiIncidentCard, aiIncidentCardRules);
 
 // Index format at /.well-known/ai-incidents.json — array of compact entries.
-export const aiIncidentIndexSchema = z.array(
+export const aiIncidentIndexSchema = capped(z.array(
   z.object({
     id: z.string(),
     title: z.string().optional(),
@@ -1187,13 +1221,13 @@ export const aiIncidentIndexSchema = z.array(
     disclosed_at: z.string().optional(),
     uri: z.string().optional(),
   }),
-);
+));
 export type AiIncidentIndex = z.infer<typeof aiIncidentIndexSchema>;
 
 // ============================================================================
 // AI Procurement Decision Card — buyer-side artifact (spec #11)
 // ============================================================================
-export const decisionCardSchema = z
+export const decisionCardSchema = capped(z
   .object({
     decision_card_version: z.literal("0.1"),
     decision_id: z.string().min(1).max(128),
@@ -1335,7 +1369,7 @@ export const decisionCardSchema = z
         message: "publication.is_public=true requires publication.publication_uri",
       });
     }
-  });
+  }));
 
 export type DecisionCard = z.infer<typeof decisionCardSchema>;
 
@@ -1421,10 +1455,10 @@ function claimsChainRule(
   }
 }
 
-export const claimsCardSchema = claimsCardObject.superRefine(claimsChainRule);
+export const claimsCardSchema = capped(claimsCardObject.superRefine(claimsChainRule));
 export type ClaimsCard = z.infer<typeof claimsCardSchema>;
 
 /** A card before signing: card_hash and signature do not exist yet. */
-export const unsignedClaimsCardSchema = claimsCardObject
+export const unsignedClaimsCardSchema = capped(claimsCardObject
   .extend({ attestation: claimsCardObject.shape.attestation.omit({ card_hash: true, signature: true }) })
-  .superRefine(claimsChainRule);
+  .superRefine(claimsChainRule));
