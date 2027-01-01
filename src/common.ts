@@ -618,7 +618,7 @@ export function wellKnownOrigin(origin: string, protocols = ["https:"]): string 
     !protocols.includes(parsed.protocol) || parsed.username || parsed.password ||
     /[^/]/.test(parsed.pathname) || /[?#]/.test(origin)
   ) {
-    throw new TypeError("origin must be an HTTPS origin without credentials, path, query, or fragment");
+    throw new TypeError(`origin must be an ${protocols.includes("http:") ? "HTTP or HTTPS" : "HTTPS"} origin without credentials, path, query, or fragment`);
   }
   return parsed.origin;
 }
