@@ -186,6 +186,9 @@ npx mcp-kinetic-gain@0.14.0 validate ".well-known/**/*.json"
 # Multiple paths or globs
 npx mcp-kinetic-gain@0.14.0 validate cards/clinical-*.json cards/incident-*.json
 
+# Fail when a file is not a Suite document
+npx mcp-kinetic-gain@0.14.0 validate --strict ".well-known/**/*.json"
+
 # Other commands
 npx mcp-kinetic-gain@0.14.0 --version
 npx mcp-kinetic-gain@0.14.0 --help
@@ -197,9 +200,9 @@ The CLI auto-detects which Suite spec each file belongs to via its top-level ver
 
 | Code | Meaning |
 |---|---|
-| `0` | Every matched file passed validation |
-| `1` | At least one file failed validation, failed to parse, or no files matched |
-| `2` | No file in the input matched a known Suite spec |
+| `0` | Every Suite document passed. Files without a Suite version field are skipped, not checked; the summary counts them |
+| `1` | At least one file failed validation, failed to parse, or has a misspelled version field, or a path matched no file. With `--strict`, also any skipped file |
+| `2` | Every file was skipped: none has a Suite version field |
 | `3` | Usage error (missing arg, unknown command or flag) |
 
 Running `mcp-kinetic-gain` with **no arguments** still launches the stdio MCP server - existing Claude Desktop / Cursor configs are unaffected.

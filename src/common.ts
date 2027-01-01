@@ -4,7 +4,11 @@
 import { markRemote } from "./remote-result.js";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import net from "node:net";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from "undici";
 
 const ACCEPT_HEADER = "application/aeo+json, application/json";
@@ -518,6 +522,19 @@ export function unsafeNumberReason(value: unknown, rawText?: string): string | n
     }
   }
   return null;
+}
+
+/**
+ * Whether Node was started on this module. `arg` is argv[1]: a file, a link that
+ * npm made, a path without its extension, or a package folder.
+ */
+export function isEntryPoint(arg: string | undefined, moduleUrl: string): boolean {
+  if (!arg) return false;
+  try {
+    return realpathSync(createRequire(moduleUrl).resolve(resolve(arg))) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -1,10 +1,14 @@
 /** Regression tests for wrong or misleading results fixed in 0.14.1. */
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { pluralKey, unsafeNumberReason } from "../src/common.js";
+import { runValidate } from "../src/cli.js";
+import { isEntryPoint, pluralKey, unsafeNumberReason } from "../src/common.js";
 import { remoteResult } from "../src/remote-result.js";
 import { buildServer } from "../src/server.js";
 
@@ -288,5 +292,68 @@ describe("DefenseTech checks do not pass what they did not check", () => {
   it("survives a clause list that is not a list", async () => {
     expect((await summary({ assessment: { dfars_clauses_in_scope: "dfars-252-204-7019" }, evidence: [] })).invariant_checks
       .sprs_evidence_present_if_7019_or_7020).toBeNull();
+  });
+});
+
+describe("validate command", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kg-0141-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // The first glob on a slow disk can take several seconds.
+  const slow = 30_000;
+  async function run(docs: Record<string, unknown>, ...options: string[]) {
+    const paths = Object.entries(docs).map(([name, doc]) => {
+      writeFileSync(join(dir, name), JSON.stringify(doc));
+      return join(dir, name);
+    });
+    let text = "";
+    const sink = (chunk: unknown) => { text += String(chunk); return true; };
+    const out = vi.spyOn(process.stdout, "write").mockImplementation(sink as never);
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(sink as never);
+    try { return { code: await runValidate([...options, ...paths]), text }; } finally { out.mockRestore(); err.mockRestore(); }
+  }
+  const good = JSON.parse(readFileSync(new URL("./fixtures/specs/aeo/" + readdirSync(new URL("./fixtures/specs/aeo", import.meta.url))[0], import.meta.url), "utf8"));
+
+  it.each([
+    ["aeoVersion", "aeo_version"], ["aeo-version", "aeo_version"], ["aeo_versoin", "aeo_version"], ["aup_verson", "aup_version"],
+    ["agentCardVersion", "agent_card_version"], ["clinical_ai_card_versoin", "clinical_ai_card_version"],
+    ["decision_card_versions", "decision_card_version"],
+  ])("fails on the misspelled version field %s", async (key, field) => {
+    const { code, text } = await run({ "near.json": { [key]: "0.1" }, "good.json": good });
+    expect(code).toBe(1);
+    expect(text).toMatch(/FAIL/);
+    expect(text).toContain(`did you mean ${field}?`);
+  }, slow);
+  it("still skips JSON that is not a Suite document, and says so", async () => {
+    const other = { version: "1", app_version: "1", api_version: "1", schemaVersion: 1, lockfileVersion: 3, manifest_version: 3 };
+    const { code, text } = await run({ "other.json": other, "good.json": good });
+    expect(code).toBe(0);
+    expect(text).toMatch(/1 pass, 0 fail, 1 skipped/);
+    expect(text).toMatch(/1 file was not checked/);
+  }, slow);
+  it("--strict fails on a skipped file and passes without one", async () => {
+    expect((await run({ "other.json": { a: 1 }, "good.json": good }, "--strict")).code).toBe(1);
+    expect((await run({ "other.json": { a: 1 } }, "--strict")).code).toBe(1);
+    expect((await run({ "good.json": good }, "--strict")).code).toBe(0);
+    expect((await run({}, "--strict")).code).toBe(3);
+  }, slow);
+});
+
+describe("start check", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kg-start-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const pkg = join(dir, "pkg");
+  mkdirSync(join(pkg, "dist"), { recursive: true });
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ main: "./dist/server.js" }));
+  writeFileSync(join(pkg, "dist", "server.js"), "");
+  symlinkSync(pkg, join(dir, "link"), "junction");
+  const self = pathToFileURL(join(realpathSync(pkg), "dist", "server.js")).href;
+
+  it.each(["pkg", "pkg/dist/server", "pkg/dist/server.js", "link", "link/dist/server.js"])("starts from %s", (path) => {
+    expect(isEntryPoint(join(dir, path), self)).toBe(true);
+  });
+  it("does not start when imported, or from a missing path", () => {
+    expect(isEntryPoint(join(dir, "gone"), self)).toBe(false);
+    expect(isEntryPoint(fileURLToPath(import.meta.url), self)).toBe(false);
+    expect(isEntryPoint(undefined, self)).toBe(false);
   });
 });

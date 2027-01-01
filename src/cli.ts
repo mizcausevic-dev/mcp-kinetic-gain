@@ -13,6 +13,7 @@
  *
  * With no subcommand, falls through to MCP stdio server mode.
  */
+import { squash, withinEdits } from "./common.js";
 import { readFile } from "node:fs/promises";
 import { glob } from "tinyglobby";
 import type { ZodTypeAny } from "zod";
@@ -79,6 +80,23 @@ function detectSpec(doc: unknown): SpecMapping | null {
   return null;
 }
 
+/** The version field a misspelled top-level key was probably meant to be. */
+function nearMissField(doc: unknown): { key: string; field: string } | null {
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) return null;
+  const keys = Object.keys(doc).filter((key) => key.length <= 64);
+  for (const edits of [0, 1, 2]) {
+    for (const key of keys) {
+      for (const { versionField: field } of SPECS) {
+        const [a, b] = [squash(key), squash(field)];
+        // aeo_version and aup_version are short enough to resemble app_version, so their prefix must match.
+        const prefix = b.length > 10 ? 0 : 3;
+        if (a.slice(0, prefix) === b.slice(0, prefix) && withinEdits(a.slice(prefix), b.slice(prefix), edits)) return { key, field };
+      }
+    }
+  }
+  return null;
+}
+
 function isGitHubActions(): boolean {
   return process.env.GITHUB_ACTIONS === "true";
 }
@@ -121,6 +139,12 @@ async function validateFile(filePath: string): Promise<ValidationResult> {
 
   const spec = detectSpec(doc);
   if (!spec) {
+    const near = nearMissField(doc);
+    if (near) {
+      const error = { path: "/" + near.key, message: `is not a Suite version field; did you mean ${near.field}?` };
+      annotate("error", `${error.path} ${error.message}`, filePath);
+      return { file: filePath, status: "fail", errors: [error] };
+    }
     annotate(
       "warning",
       "No recognized Kinetic Gain Protocol Suite version field found at the top level. Skipping.",
@@ -183,6 +207,8 @@ function printHelp(): void {
 USAGE
   mcp-kinetic-gain                       Run the stdio MCP server (default)
   mcp-kinetic-gain validate <paths...>   Validate JSON files / globs against the 12 specs
+  mcp-kinetic-gain validate --strict <paths...>
+                                         Also fail when a file is not a Suite document
   mcp-kinetic-gain --help                Print this message
   mcp-kinetic-gain --version             Print the package version
 
@@ -197,9 +223,11 @@ COVERAGE
   check, marked "(partial check)": required fields and selected rules only.
 
 EXIT CODES
-  0   Every matched file passed validation
-  1   At least one file failed validation or parsing, or a path matched no file
-  2   No file in the input matched a known Suite spec
+  0   Every Suite document passed. Files without a Suite version field are
+      skipped and counted in the summary, not checked
+  1   At least one file failed validation or parsing, has a misspelled version
+      field, or a path matched no file. With --strict, also any skipped file
+  2   Every file was skipped: none has a Suite version field
   3   Usage error
 
 The version field on each document selects the spec:
@@ -214,7 +242,9 @@ function printVersion(): void {
   process.stdout.write(`mcp-kinetic-gain v${PACKAGE_VERSION}\n`);
 }
 
-export async function runValidate(patterns: string[]): Promise<number> {
+export async function runValidate(args: string[]): Promise<number> {
+  const strict = args.includes("--strict");
+  const patterns = args.filter((arg) => arg !== "--strict");
   if (patterns.length === 0) {
     process.stderr.write(`mcp-kinetic-gain validate: expected at least one path or glob.\nRun \`mcp-kinetic-gain --help\` for usage.\n`);
     return 3;
@@ -278,8 +308,14 @@ export async function runValidate(patterns: string[]): Promise<number> {
   process.stdout.write(
     `\nmcp-kinetic-gain validate summary: ${counts.pass} pass, ${counts.fail} fail, ${counts.unrecognized} skipped, ${counts.parseError} parse error, ${counts.configError} config error, ${unmatched.length} missing\n`,
   );
+  if (counts.unrecognized > 0) {
+    process.stdout.write(
+      `${counts.unrecognized} file${counts.unrecognized === 1 ? " was" : "s were"} not checked: no Suite version field at the top level.${strict ? "" : " Use --strict to fail on this."}\n`,
+    );
+  }
 
   if (counts.fail > 0 || counts.parseError > 0 || counts.configError > 0 || unmatched.length > 0) return 1;
+  if (strict && counts.unrecognized > 0) return 1;
   if (counts.unrecognized > 0 && counts.pass === 0) return 2;
   return 0;
 }
