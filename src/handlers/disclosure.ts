@@ -5,16 +5,10 @@ import {
   coverageOf,
   type StudentDisclosure,
 } from "../schemas.js";
-import { canonicalSha256, errorJson, pretty } from "../common.js";
+import { canonicalSha256, decodeBase64, errorJson, pretty } from "../common.js";
 
 function loadDisclosure(document_json: string): StudentDisclosure {
   return studentDisclosureSchema.parse(JSON.parse(document_json));
-}
-
-/** Canonical SHA-256 over the raw bytes of an artifact, as a base64-decoded payload. */
-function sha256OverBytes(b64: string): string {
-  const buf = Buffer.from(b64, "base64");
-  return "sha256:" + createHash("sha256").update(buf).digest("hex");
 }
 
 export async function handleDisclosureValidate(args: {
@@ -101,23 +95,30 @@ export async function handleDisclosureVerifyArtifactHash(args: {
       reason: "must provide either candidate_text or candidate_bytes_base64",
     });
   }
-  const recomputed =
-    args.candidate_bytes_base64 !== undefined
-      ? sha256OverBytes(args.candidate_bytes_base64)
-      : canonicalSha256(args.candidate_text ?? "");
+  if (args.candidate_text !== undefined && args.candidate_bytes_base64 !== undefined) {
+    return errorJson("too_many_inputs", {
+      reason: "provide candidate_text or candidate_bytes_base64, not both",
+    });
+  }
+  const bytes = args.candidate_bytes_base64 === undefined ? undefined : decodeBase64(args.candidate_bytes_base64);
+  if (bytes === null) return errorJson("invalid_base64", { reason: "candidate_bytes_base64 is not standard base64" });
+  const mode = bytes ? "raw_bytes" : "canonical_text";
+  const recomputed = bytes
+    ? "sha256:" + createHash("sha256").update(bytes).digest("hex")
+    : canonicalSha256(args.candidate_text ?? "");
   if (recomputed === doc.artifact_hash) {
     return pretty({
       ok: true,
       disclosure_id: doc.disclosure_id,
       artifact_hash: doc.artifact_hash,
-      mode: args.candidate_bytes_base64 ? "raw_bytes" : "canonical_text",
+      mode,
     });
   }
   return errorJson("artifact_hash_mismatch", {
     disclosure_id: doc.disclosure_id,
     expected: doc.artifact_hash,
     recomputed,
-    mode: args.candidate_bytes_base64 ? "raw_bytes" : "canonical_text",
+    mode,
   });
 }
 

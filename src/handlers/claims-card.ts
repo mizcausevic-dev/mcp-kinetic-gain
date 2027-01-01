@@ -81,14 +81,14 @@ export async function handleClaimsCardSign(args: { document: AnyRecord }): Promi
   if (!unsignedClaimsCardSchema.safeParse(d).success) {
     return pretty({ error: "Invalid unsigned Claims Decision Card" });
   }
+  const unsafe = unsafeNumberReason(d);
+  if (unsafe) return pretty({ error: `document ${unsafe}` });
   // Deep-clone, then strip the attestation fields that are downstream of the hash.
   const clone = JSON.parse(JSON.stringify(d)) as AnyRecord;
   if (clone.attestation && typeof clone.attestation === "object") {
     delete clone.attestation.card_hash;
     delete clone.attestation.signature;
   }
-  const unsafe = unsafeNumberReason(clone);
-  if (unsafe) return pretty({ error: `document ${unsafe}` });
   const canonical = canonicalJson(clone);
   const card_hash = createHash("sha256").update(canonical, "utf8").digest("hex");
   return pretty({

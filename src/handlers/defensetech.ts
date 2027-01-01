@@ -14,7 +14,7 @@
 //
 // No new runtime deps — uses the same pretty() helper as the other handlers.
 
-import { parseInstant, pretty } from "../common.js";
+import { parseDateOrInstant, parseInstant, pluralKey, pretty, squash, withinEdits } from "../common.js";
 
 const SEVENTY_TWO_HOURS_MS = 72 * 60 * 60 * 1000;
 
@@ -40,10 +40,20 @@ const SPECIFIED_PLUS = new Set([
 const CUI_TIERS = new Set(["PUBLIC", "CUI-BASIC", ...SPECIFIED_PLUS]);
 const EXPORT_TIERS = new Set(["NOT-EXPORT-CONTROLLED", "EAR-99", "EAR-CCL-RESTRICTED", "ITAR"]);
 
-// Same rule as the audit-stream verifier: a letter and an applied_at, not just any object.
+// DoDI 5230.24 statements run from A to F.
 function hasDistributionStatement(value: any): boolean {
-  return [value?.statement_letter, value?.applied_at].every((v) => typeof v === "string" && v.trim().length > 0);
+  return typeof value?.statement_letter === "string" && /^[A-F]$/.test(value.statement_letter) && parseDateOrInstant(value.applied_at) !== null;
 }
+
+const CYBER_INCIDENT_KIND = "defensetech.dfars.cyber-incident-flagged";
+
+function looksLikeCyberIncident(kind: unknown): boolean {
+  if (typeof kind !== "string" || kind.length > 256) return false;
+  const text = squash(kind);
+  return text.includes("cyberincidentflagged") || withinEdits(text, squash(CYBER_INCIDENT_KIND), 2);
+}
+
+const CMMC_OUTCOMES = new Set(["satisfied", "partially-satisfied", "not-satisfied", "not-applicable", "planned-poam"]);
 
 const KNOWN_INCIDENT_EVENT_TYPES = [
   "dfars-72-hour-cyber-incident",
@@ -121,16 +131,17 @@ export async function handleDefensetechAuditEventCheckInvariants(args: { event: 
   const e = args.event ?? {};
   const errors: string[] = [];
   const passed: string[] = [];
+  const not_evaluated: string[] = [];
 
   // #1 CUI distribution-statement
   const tier = e.resource?.cui_categorization;
   if (tier !== undefined && !CUI_TIERS.has(tier)) {
     errors.push(`#1: unrecognized cui_categorization; expected one of ${[...CUI_TIERS].join(", ")}`);
   } else if (SPECIFIED_PLUS.has(tier)) {
-    if (!hasDistributionStatement(e.distribution_statement)) errors.push(`#1: CUI tier=${tier} requires distribution_statement with statement_letter and applied_at (DoDI 5230.24)`);
+    if (!hasDistributionStatement(e.distribution_statement)) errors.push(`#1: CUI tier=${tier} requires distribution_statement with statement_letter (A to F) and applied_at (ISO date) (DoDI 5230.24)`);
     else passed.push(`#1: distribution_statement present`);
   } else {
-    passed.push(`#1: N/A (CUI tier not Specified+)`);
+    not_evaluated.push(tier === undefined ? "#1: resource.cui_categorization is missing" : "#1: not applicable (CUI tier not Specified+)");
   }
 
   // #2 ITAR us-person verification
@@ -145,11 +156,11 @@ export async function handleDefensetechAuditEventCheckInvariants(args: { event: 
     if (!verified && !foreignLicensed) errors.push(`#2: ITAR resource requires US-PERSON-VERIFIED or AUTHORIZED-FOREIGN-PERSON-WITH-LICENSE with a tokenized DDTC license`);
     else passed.push(`#2: ITAR us-person verification present`);
   } else {
-    passed.push(`#2: N/A (export_control not ITAR)`);
+    not_evaluated.push(exportStatus === undefined ? "#2: resource.export_control_status is missing" : "#2: not applicable (export control status not ITAR)");
   }
 
   // #3 DFARS 72-hour clock starts at discovery, not occurrence or event creation.
-  if (e.kind === "defensetech.dfars.cyber-incident-flagged") {
+  if (e.kind === CYBER_INCIDENT_KIND) {
     if (!e.dfars_cyber_incident_report_ref?.filed_at) {
       errors.push(`#3: DFARS cyber-incident-flagged event requires dfars_cyber_incident_report_ref.filed_at`);
     } else {
@@ -160,16 +171,20 @@ export async function handleDefensetechAuditEventCheckInvariants(args: { event: 
       } else if (filed < discovered) {
         errors.push("#3: DFARS report cannot be filed before discovery");
       } else {
-        const elapsedH = Math.round((filed - discovered) / 3600000);
-        if (filed - discovered > SEVENTY_TWO_HOURS_MS) errors.push(`#3: DFARS 72-hour clock missed (filed ${elapsedH}h after discovery)`);
-        else passed.push(`#3: DFARS 72-hour clock met (filed ${elapsedH}h after discovery)`);
+        const over = Math.ceil((filed - discovered - SEVENTY_TWO_HOURS_MS) / 1000);
+        if (over > 0) errors.push(`#3: DFARS 72-hour clock missed (filed ${over} second${over === 1 ? "" : "s"} after the deadline)`);
+        else passed.push(`#3: DFARS 72-hour clock met (filed ${Math.floor((filed - discovered) / 3600000)}h after discovery)`);
       }
     }
+  } else if (looksLikeCyberIncident(e.kind)) {
+    errors.push(`#3: unrecognized kind; did you mean ${CYBER_INCIDENT_KIND}?`);
   } else {
-    passed.push(`#3: N/A (kind not cyber-incident-flagged)`);
+    not_evaluated.push(e.kind === undefined ? "#3: kind is missing" : "#3: not applicable (kind not cyber-incident-flagged)");
   }
 
-  return pretty({ ok: errors.length === 0, errors, passed });
+  // No verdict when nothing applied: an empty or misnamed event must not read as a pass.
+  const ok = errors.length ? false : passed.length ? true : null;
+  return pretty({ ok, ...(ok === null ? { reason: "not evaluated: no invariant applies to this event" } : {}), errors, passed, not_evaluated });
 }
 
 // --- 3. Specifically: check DFARS 72-hour clock ---
@@ -223,7 +238,7 @@ export async function handleDefensetechCheckCuiDistributionStatement(args: {
     distribution_statement_required: required,
     distribution_statement_present: present,
     ok: !required || present,
-    rationale: required ? "DoDI 5230.24 requires a distribution statement (statement_letter and applied_at) on Specified+ tier" : "Not required for this CUI tier"
+    rationale: required ? "DoDI 5230.24 requires a distribution statement (statement_letter A to F and an ISO applied_at) on Specified+ tier" : "Not required for this CUI tier"
   });
 }
 
@@ -257,20 +272,21 @@ export async function handleDefensetechIncidentClassifyEventType(args: {
   description: string;
 }): Promise<string> {
   // Whole words only: "military" must not match "itar".
-  const words = new Set((args.description ?? "").toLowerCase().match(/[a-z0-9]+/g) ?? []);
-  const matches = KNOWN_INCIDENT_EVENT_TYPES
+  const words = new Set(((args.description ?? "").toLowerCase().match(/[a-z0-9]+/g) ?? []).map(pluralKey));
+  const scored = KNOWN_INCIDENT_EVENT_TYPES
     .map((t) => {
-      const tokens = t.split("-").filter((x) => x.length >= 4);
-      const score = tokens.reduce((acc, tok) => acc + (words.has(tok) ? 1 : 0), 0);
-      return { event_type: t, score, tokens_matched: tokens.filter((tok) => words.has(tok)) };
+      const tokens = t.split("-").filter((x) => x.length >= 4 || x === "ear" || x === "cui");
+      const tokens_matched = tokens.filter((tok) => words.has(pluralKey(tok)));
+      return { event_type: t, score: tokens_matched.length, tokens_matched };
     })
     .filter((m) => m.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+    .sort((a, b) => b.score - a.score);
+  const tied = scored.length > 1 && scored[0]!.score === scored[1]!.score;
   return pretty({
     description: args.description,
-    candidates: matches,
-    best_match: matches[0]?.event_type ?? null,
+    candidates: scored.slice(0, 3),
+    best_match: tied ? null : scored[0]?.event_type ?? null,
+    ...(tied ? { reason: "tie: the best candidates match the same number of words" } : {}),
     all_known_event_types_count: KNOWN_INCIDENT_EVENT_TYPES.length
   });
 }
@@ -278,29 +294,54 @@ export async function handleDefensetechIncidentClassifyEventType(args: {
 // --- 7. Summarize a CMMC L2/L3 readiness evidence bundle ---
 export async function handleDefensetechSummarizeCmmcEvidenceBundle(args: { bundle: any }): Promise<string> {
   const b = args.bundle ?? {};
-  const items = Array.isArray(b.evidence) ? b.evidence : [];
-  const familyCounts: Record<string, number> = {};
-  const outcomeCounts: Record<string, number> = {};
+  const items: any[] = Array.isArray(b.evidence) ? b.evidence : [];
+  const familyCounts = new Map<string, number>();
+  const outcomeCounts = new Map<string, number>();
   for (const i of items) {
-    if (i.control_family) familyCounts[i.control_family] = (familyCounts[i.control_family] ?? 0) + 1;
-    if (i.outcome) outcomeCounts[i.outcome] = (outcomeCounts[i.outcome] ?? 0) + 1;
+    if (typeof i?.control_family === "string") familyCounts.set(i.control_family, (familyCounts.get(i.control_family) ?? 0) + 1);
+    if (typeof i?.outcome === "string") outcomeCounts.set(i.outcome, (outcomeCounts.get(i.outcome) ?? 0) + 1);
   }
-  const orphanFailures = items.filter((i: any) => i.outcome === "not-satisfied" && !i.poam_ref).length;
-  const sprsItems = items.filter((i: any) => i.control_family === "cmmc-sprs-scoring");
+  const orphanFailures = items.filter((i) => i?.outcome === "not-satisfied" && !String(i.poam_ref ?? "").trim()).length;
+  const sprsPresent = familyCounts.has("cmmc-sprs-scoring");
+  const not_evaluated: string[] = [];
+
+  const unknownOutcomes = [...outcomeCounts.keys()].filter((outcome) => !CMMC_OUTCOMES.has(outcome));
+  const missingOutcomes = items.filter((i) => typeof i?.outcome !== "string").length;
+  const outcomeGaps = [
+    items.length ? "" : "no evidence items",
+    unknownOutcomes.length ? "unrecognized outcomes" : "",
+    missingOutcomes ? `${missingOutcomes} evidence item${missingOutcomes === 1 ? "" : "s"} without an outcome` : "",
+  ].filter(Boolean);
+  const noOrphans = orphanFailures ? false : outcomeGaps.length ? null : true;
+  if (noOrphans === null) not_evaluated.push(`no_orphan_failures: ${outcomeGaps.join("; ")}`);
+
+  const scope = b.assessment?.dfars_clauses_in_scope;
+  const clauses: unknown[] = Array.isArray(scope) ? scope : [];
+  const unknownClauses = clauses.filter((c) => typeof c !== "string" || !/^dfars-252-\d{3}-7\d{3}$/.test(c));
+  const sprsNeeded = clauses.includes("dfars-252-204-7019") || clauses.includes("dfars-252-204-7020");
+  if (!sprsNeeded) {
+    not_evaluated.push("sprs_evidence_present_if_7019_or_7020: " + (
+      !clauses.length ? "assessment.dfars_clauses_in_scope is missing or empty" :
+      unknownClauses.length ? "unrecognized clauses; write them as dfars-252-204-7019" :
+      "not applicable (neither clause is in scope)"));
+  }
 
   return pretty({
     bundle_id: b.bundle_id,
     target_cmmc_level: b.assessment?.target_cmmc_level,
     assessment_mode: b.assessment?.assessment_mode,
     evidence_count: items.length,
-    family_coverage_count: Object.keys(familyCounts).length,
-    outcome_distribution: outcomeCounts,
+    family_coverage_count: familyCounts.size,
+    outcome_distribution: Object.fromEntries(outcomeCounts),
+    unrecognized_outcomes: unknownOutcomes.slice(0, 20),
+    unrecognized_clauses: unknownClauses.slice(0, 20),
     orphan_failures_count: orphanFailures,
-    sprs_evidence_present: sprsItems.length > 0,
+    sprs_evidence_present: sprsPresent,
     invariant_checks: {
-      no_orphan_failures: orphanFailures === 0,
-      sprs_evidence_present_if_7019_or_7020: !((b.assessment?.dfars_clauses_in_scope ?? []).some((c: string) => c === "dfars-252-204-7019" || c === "dfars-252-204-7020")) || sprsItems.length > 0
-    }
+      no_orphan_failures: noOrphans,
+      sprs_evidence_present_if_7019_or_7020: sprsNeeded ? sprsPresent : null
+    },
+    not_evaluated
   });
 }
 

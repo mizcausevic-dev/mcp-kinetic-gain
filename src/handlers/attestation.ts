@@ -24,7 +24,7 @@
  */
 import { verifyAsync } from "@noble/ed25519";
 
-import { canonicalJson, canonicalJsonSha256, pretty, unsafeNumberReason } from "../common.js";
+import { canonicalJson, canonicalJsonSha256, decodeBase64, parseInstant, pretty, unsafeNumberReason } from "../common.js";
 
 const JCS_PROFILE = "jcs-rfc8785-v1";
 
@@ -82,7 +82,7 @@ export async function handleAttestationVerify(args: {
     return pretty({ ok: false, reason: `unsupported hash_profile: ${att.hash_profile}` });
   }
   const unsafe = unsafeNumberReason(args.body);
-  if (unsafe) return pretty({ ok: false, reason: `body ${unsafe}` });
+  if (unsafe) return pretty({ ok: null, reason: `cannot verify: body ${unsafe}` });
 
   const actual = canonicalJsonSha256(args.body);
   if (actual !== att.signed_hash) {
@@ -94,16 +94,8 @@ export async function handleAttestationVerify(args: {
     });
   }
 
-  let signatureBytes: Uint8Array;
-  try {
-    signatureBytes = decodeBase64(att.signature);
-  } catch (err) {
-    return pretty({
-      ok: false,
-      reason: "invalid_base64_signature",
-      detail: err instanceof Error ? err.message : String(err),
-    });
-  }
+  const signatureBytes = decodeBase64(att.signature);
+  if (!signatureBytes) return pretty({ ok: false, reason: "invalid_base64_signature" });
   if (signatureBytes.length !== 64) {
     return pretty({
       ok: false,
@@ -136,7 +128,8 @@ export async function handleAttestationVerify(args: {
   );
   let ok: boolean;
   try {
-    ok = await verifyAsync(signatureBytes, messageBytes, publicKeyBytes);
+    // The RFC 8032 rules. The library default also accepts small-order keys, which can sign any message.
+    ok = await verifyAsync(signatureBytes, messageBytes, publicKeyBytes, { zip215: false });
   } catch (err) {
     return pretty({
       ok: false,
@@ -167,14 +160,25 @@ export async function handleAttestationInspect(args: {
   const att = parseAttestation(args.attestation);
   if ("error" in att) return pretty(att);
 
+  const signature = decodeBase64(att.signature);
+  const problems = [
+    att.algorithm === "ed25519" ? "" : "algorithm must be ed25519",
+    att.hash_profile === undefined || att.hash_profile === JCS_PROFILE ? "" : `hash_profile must be ${JCS_PROFILE} when present`,
+    /^sha256:[0-9a-f]{64}$/.test(att.signed_hash) ? "" : "signed_hash must be sha256: and 64 lowercase hex digits",
+    signature?.length === 64 ? "" : "signature must be base64 of 64 bytes",
+    URL.canParse(att.key_url) ? "" : "key_url must be an absolute URL",
+    parseInstant(att.signed_at) !== null ? "" : "signed_at must be an ISO date-time with an offset",
+  ].filter(Boolean);
+
   return pretty({
-    valid_envelope: true,
+    valid_envelope: problems.length === 0,
+    problems,
     algorithm: att.algorithm,
     hash_profile: att.hash_profile ?? null,
     signed_hash: att.signed_hash,
     signed_at: att.signed_at,
     key_url: att.key_url,
-    signature_length_bytes: lengthOfBase64Decoded(att.signature),
+    signature_length_bytes: signature?.length ?? null,
   });
 }
 
@@ -205,18 +209,6 @@ function parseAttestation(raw: unknown): Attestation | { error: string } {
   };
 }
 
-function decodeBase64(s: string): Uint8Array {
-  return Uint8Array.from(Buffer.from(s, "base64"));
-}
-
-function lengthOfBase64Decoded(s: string): number {
-  try {
-    return decodeBase64(s).length;
-  } catch {
-    return -1;
-  }
-}
-
 /** Accept the public key as 64-char hex (32 bytes) or as base64. */
 function decodePublicKey(raw: string): Uint8Array {
   if (/^[0-9a-fA-F]{64}$/.test(raw)) {
@@ -227,6 +219,7 @@ function decodePublicKey(raw: string): Uint8Array {
     return out;
   }
   const bytes = decodeBase64(raw);
+  if (!bytes) throw new Error("expected 64 hex digits or base64");
   if (bytes.length !== 32) {
     throw new Error(`expected 32-byte public key; got ${bytes.length}`);
   }

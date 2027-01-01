@@ -1,10 +1,10 @@
 import { clinicalAiCardSchema, coverageOf, type ClinicalAiCard } from "../schemas.js";
-import { fetchJson, pretty, wellKnownOrigin } from "../common.js";
+import { fetchJson, pathId, pretty, wellKnownOrigin } from "../common.js";
 
 const WELL_KNOWN_PREFIX = "/.well-known/clinical-ai/";
 
 export function clinicalAiWellKnownUrl(origin: string, system_id: string): string {
-  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + encodeURIComponent(system_id) + ".json";
+  return wellKnownOrigin(origin) + WELL_KNOWN_PREFIX + pathId(system_id) + ".json";
 }
 
 async function loadCard(args: {

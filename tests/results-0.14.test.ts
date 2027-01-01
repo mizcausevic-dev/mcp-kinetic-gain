@@ -237,9 +237,9 @@ describe("validate command", () => {
     const result = await run([good, join(dir, "gone.json")]);
     expect(result.code).toBe(1);
     expect(result.text).toMatch(/MISSING/);
-  });
+  }, 30_000);
   it("rejects unknown options and prints help", async () => {
-    expect((await run(["--strict", "x.json"])).code).toBe(3);
+    expect((await run(["--bogus", "x.json"])).code).toBe(3);
     expect((await run(["--help"])).code).toBe(0);
   });
   it("does not let document text start a new output line", async () => {

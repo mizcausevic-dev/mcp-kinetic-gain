@@ -21,7 +21,7 @@ const descriptors = [
   // --------------------------------------------------------------------------
   {
     name: "aeo_fetch",
-    description: "Fetch the full AEO Protocol declaration at an origin's /.well-known/aeo.json. Returns labeled untrusted data or a size summary if over budget.",
+    description: "Fetch the full AEO Protocol declaration at an origin's /.well-known/aeo.json. Returns labeled untrusted data or a size summary if over budget. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin"],
@@ -33,7 +33,7 @@ const descriptors = [
   },
   {
     name: "aeo_inspect",
-    description: "Return a structured summary of an AEO declaration: entity, source/verification counts, claim IDs, audit mode. Cheaper than aeo_fetch for context-window-constrained agents.",
+    description: "Return a structured summary of an AEO declaration: entity, source/verification counts, claim IDs, audit mode. Cheaper than aeo_fetch for context-window-constrained agents. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin"],
@@ -45,7 +45,7 @@ const descriptors = [
   },
   {
     name: "aeo_get_claim",
-    description: "Extract a single AEO claim by ID. Returns the claim object or a not-found error listing available claim IDs.",
+    description: "Extract a single AEO claim by ID. Returns the claim object or a not-found error listing available claim IDs. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin", "claim_id"],
@@ -294,7 +294,7 @@ const descriptors = [
   },
   {
     name: "tutor_card_subject_check",
-    description: "Classify a topic against the tutor's subject scope. Returns one of: primary, included, excluded, unknown, with the matched term when applicable.",
+    description: "Classify a topic against the tutor's subject scope. Returns one of: primary, included, excluded, unknown, with the matched term when applicable. covered is true only when listed terms account for every significant word of the query. A partial match returns covered=false with reason 'partial' and the unmatched words, or 'possible exclusion' when it shares a word with an excluded topic. Compares words only, so treat the result as a hint, not a safety decision.",
     inputSchema: {
       type: "object",
       required: ["query"],
@@ -344,7 +344,7 @@ const descriptors = [
   },
   {
     name: "disclosure_verify_artifact_hash",
-    description: "Recompute SHA-256 over a candidate artifact and compare to disclosure.artifact_hash. Pass either `candidate_text` (canonical SHA-256: LF, no trailing newline) for text artifacts, or `candidate_bytes_base64` (raw-bytes SHA-256) for binary artifacts like PDFs / images. Returns ok=true on match, otherwise { error: artifact_hash_mismatch, expected, recomputed }.",
+    description: "Recompute SHA-256 over a candidate artifact and compare to disclosure.artifact_hash. Pass exactly one of `candidate_text` (canonical SHA-256: LF, no trailing newline) for text artifacts and `candidate_bytes_base64` (raw-bytes SHA-256) for binary artifacts like PDFs / images. Returns ok=true on match, otherwise { error: artifact_hash_mismatch, expected, recomputed }.",
     inputSchema: {
       type: "object",
       required: ["document_json"],
@@ -540,7 +540,7 @@ const descriptors = [
   },
   {
     name: "incident_index_fetch",
-    description: "HEADLINE TOOL, fetch a vendor's /.well-known/ai-incidents.json index and return a procurement-friendly summary: total count, breakdown by severity, breakdown by status, IDs sorted by disclosed_at descending. The cheapest way for a CISO or procurement reviewer to scan a vendor's incident history.",
+    description: "HEADLINE TOOL, fetch a vendor's /.well-known/ai-incidents.json index and return a procurement-friendly summary: total count, breakdown by severity, breakdown by status, IDs sorted by disclosed_at descending. The cheapest way for a CISO or procurement reviewer to scan a vendor's incident history. The origin must not have a path, query, fragment or credentials.",
     inputSchema: {
       type: "object",
       required: ["origin"],
@@ -693,7 +693,7 @@ const descriptors = [
   {
     name: "attestation_canonical_hash",
     description:
-      "Compute the SHA-256 canonical-JSON hash of an arbitrary value (sorted keys, no whitespace). This is the structural hash convention used by procurement-decision-api, aeo-validator-service, aeo-graph-explorer-rs, and hash-attestation-rs. Identical JSON values produce identical hashes regardless of original whitespace or key order.",
+      "Compute the SHA-256 canonical-JSON hash of an arbitrary value (sorted keys, no whitespace). This is the structural hash convention used by procurement-decision-api, aeo-validator-service, aeo-graph-explorer-rs, and hash-attestation-rs. Identical JSON values produce identical hashes regardless of original whitespace or key order. Refuses a null body, and any whole number above 2^53 - 1 or number too large for a double, because JSON parsing has already changed it. RFC 8785 allows such numbers, so not every RFC 8785 document can be hashed here.",
     inputSchema: {
       type: "object",
       required: ["body"],
@@ -706,7 +706,7 @@ const descriptors = [
   {
     name: "attestation_verify",
     description:
-      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. Public key accepted as 64-char hex or base64.",
+      "Verify an ed25519 Attestation envelope against a body and caller-supplied public key. Recomputes the canonical hash and verifies the signature. Supports v0.1 envelopes (signature over the hash string; key_url and signed_at are not signed) and v0.2 (hash_profile jcs-rfc8785-v1, metadata signed). Does not verify that the supplied key belongs to the claimed key_url or signer. ok is true, false or null; null means cannot verify, because the body holds a whole number above 2^53 - 1 or a number too large for a double. Test for true, not for the absence of false. A null body is refused. Public key accepted as 64-char hex or base64.",
     inputSchema: {
       type: "object",
       required: ["attestation", "body", "public_key"],
@@ -735,7 +735,7 @@ const descriptors = [
   {
     name: "attestation_inspect",
     description:
-      "Pretty-print an Attestation envelope with structural validation: confirms every required field is present, reports the decoded signature byte-length (should be 64), and surfaces the key_url + signed_at fields a caller would use to find the matching public key.",
+      "Pretty-print an Attestation envelope with a shape check: valid_envelope is true only when the algorithm, hash format, 64-byte signature, key_url, signed_at and hash_profile are well formed, and problems lists what is not. Does not verify the signature. Surfaces the key_url + signed_at fields a caller would use to find the matching public key.",
     inputSchema: {
       type: "object",
       required: ["attestation"],
@@ -770,7 +770,7 @@ const descriptors = [
   {
     name: "audit_chain_verify",
     description:
-      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits.",
+      "Walk an array of GovernanceEvents top-to-bottom and verify the hash chain: monotonic event_id, prev_hash linkage, self-consistency of each event's hash. The array must start at event 1 of the chain; a later slice is reported as broken. Returns { valid, checked, first_break_at, reason }, the same shape audit-stream-py's GET /verify endpoint emits. valid is true, false or null; null means cannot verify, because an event holds a whole number above 2^53 - 1 or a number too large for a double. Test for true, not for the absence of false.",
     inputSchema: {
       type: "object",
       required: ["events"],
@@ -786,7 +786,7 @@ const descriptors = [
   {
     name: "audit_event_inspect",
     description:
-      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?).",
+      "Pretty-print one GovernanceEvent with structural validation: exact field set, known/unknown kind, payload key list, and self-consistency check (does the event's `hash` match the recomputed canonical hash of the body?). self_consistent is true, false or null; null means cannot verify, because the event holds a whole number above 2^53 - 1 or a number too large for a double.",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -891,7 +891,7 @@ const descriptors = [
   {
     name: "suite_doc_drift",
     description:
-      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks.",
+      "Structural diff between two versions of the same Suite document. Returns { drifted, spec_before, spec_after, spec_changed, content_hash_before, content_hash_after, added_fields, removed_fields, changed_fields }, mirrors the DriftReport shape aeo-validator-service emits for watch rechecks. drifted is true, false or null; null means cannot compare, because a document holds a whole number above 2^53 - 1 or a number too large for a double.",
     inputSchema: {
       type: "object",
       required: ["before", "after"],
@@ -932,7 +932,7 @@ const descriptors = [
   {
     name: "defensetech_audit_event_check_invariants",
     description:
-      "Run three deterministic DefenseTech event checks: CUI distribution-statement presence, ITAR status with tokenized license for an authorized foreign person, and a 72-hour discovery-to-filing interval. The last check requires event.discovered_at; event.timestamp is not a substitute. Returns ok + errors + passed, not a legal compliance determination.",
+      "Run three deterministic DefenseTech event checks: CUI distribution-statement presence, ITAR status with tokenized license for an authorized foreign person, and a 72-hour discovery-to-filing interval. The last check requires event.discovered_at; event.timestamp is not a substitute. Returns ok + errors + passed + not_evaluated. ok is true, false or null; null means no check applied, for example on an empty event. Checks that do not apply are in not_evaluated, not passed. Test for true, not for the absence of false. Not a legal compliance determination.",
     inputSchema: {
       type: "object",
       required: ["event"],
@@ -957,7 +957,7 @@ const descriptors = [
   {
     name: "defensetech_check_cui_distribution_statement",
     description:
-      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false. An unrecognized tier, or a statement without statement_letter and applied_at, reports ok=false.",
+      "Check that a CUI-Specified+ tier event carries the required distribution_statement (DoDI 5230.24). For PUBLIC / CUI-BASIC tiers reports applicable=false. An unrecognized tier, or a statement without a statement_letter from A to F and an ISO applied_at, reports ok=false.",
     inputSchema: {
       type: "object",
       required: ["cui_categorization"],
@@ -986,7 +986,7 @@ const descriptors = [
   {
     name: "defensetech_incident_classify_event_type",
     description:
-      "Given a freeform description of a defense-AI incident, classify it into one of the 22 DefenseTech Incident Card event_type values (DFARS cyber / CUI spillage / ITAR violation / foreign-person breach / classified misuse / NISPOM insider-threat / CMMC POA&M / AI-tool supply-chain / etc.). Returns top 3 candidates with token-match scoring.",
+      "Given a freeform description of a defense-AI incident, classify it into one of the 22 DefenseTech Incident Card event_type values (DFARS cyber / CUI spillage / ITAR violation / foreign-person breach / classified misuse / NISPOM insider-threat / CMMC POA&M / AI-tool supply-chain / etc.). Returns top 3 candidates with token-match scoring. best_match is null on a tie or when nothing matches.",
     inputSchema: {
       type: "object",
       required: ["description"],
@@ -997,7 +997,7 @@ const descriptors = [
   {
     name: "defensetech_summarize_cmmc_evidence_bundle",
     description:
-      "Summarize a CMMC L2/L3 readiness evidence bundle: target level, assessment mode, evidence count, family coverage count, outcome distribution, orphan-failure count (not-satisfied without poam_ref), SPRS evidence presence, and quick invariant checks for POA&M traceability + SPRS-when-7019/7020-in-scope.",
+      "Summarize a CMMC L2/L3 readiness evidence bundle: target level, assessment mode, evidence count, family coverage count, outcome distribution, orphan-failure count (not-satisfied without poam_ref), SPRS evidence presence, and quick invariant checks for POA&M traceability + SPRS-when-7019/7020-in-scope. Each invariant check is true, false or null; null means it could not be evaluated, with the reason in not_evaluated. Test for true, not for the absence of false. Unknown outcomes and clauses are listed.",
     inputSchema: {
       type: "object",
       required: ["bundle"],
@@ -1079,7 +1079,7 @@ const descriptors = [
 ];
 
 const REMOTE_NOTE =
-  " When reading from a URL, results are limited to flags, counts and fixed codes unless the operator enables MCP_ALLOW_REMOTE_DATA.";
+  " When reading from a URL or service, results are limited to flags, counts and fixed codes unless the operator enables MCP_ALLOW_REMOTE_DATA.";
 
 interface ToolDescriptor {
   name: string;
@@ -1088,8 +1088,9 @@ interface ToolDescriptor {
   annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 }
 
-/** Tools that can contact another host: any url or origin input, except the URL builders. */
+/** Tools that can contact another host: any url or origin input except the URL builders, and the live audit reads. */
 function readsNetwork(tool: ToolDescriptor): boolean {
+  if (tool.name === "audit_events_query" || tool.name === "audit_chain_verify_live") return true;
   if (tool.name.endsWith("_well_known_url")) return false;
   return Object.keys(tool.inputSchema.properties ?? {}).some((key) => /^(origin|url|\w+_url)$/.test(key));
 }

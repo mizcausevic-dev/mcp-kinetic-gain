@@ -4,6 +4,48 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-31
+
+### What callers must change
+
+- Test verdicts with `=== true`. `valid` (`audit_chain_verify`), `self_consistent` (`audit_event_inspect`), `ok` (`attestation_verify`, `defensetech_audit_event_check_invariants`), `drifted` (`suite_doc_drift`) and both CMMC `invariant_checks` can now be `null`, which means the check could not be made.
+- In `defensetech_audit_event_check_invariants`, read checks that do not apply from `not_evaluated`. They are no longer in `passed`.
+- Send `aeo_fetch`, `aeo_inspect`, `aeo_get_claim` and `incident_index_fetch` an origin only. One with a path is refused.
+- Do not expect `covered: true` from `tutor_card_subject_check` on a partial match. It returns `covered: false` with a reason.
+- Expect `validate` to fail on a misspelled version field that it used to skip.
+
+### Corrected: the 0.14.0 note about large integers
+
+- 0.14.0 said that hash tools refuse integers above 2^53 - 1. That was incomplete. `audit_chain_verify`, `audit_event_inspect` and `suite_doc_drift` still compared such numbers after parsing had rounded them, and no tool noticed a number too large for a double. `audit_chain_verify`, `audit_event_inspect`, `attestation_verify` and `suite_doc_drift` now answer "cannot verify" or "cannot compare" (`null` with a reason). Tools that only compute a hash return an error. `decision_card_signature_check` reads the original text, so it also reports numbers that parsing turned into 0 or 1.
+- The tool descriptions and README now state the limit: RFC 8785 allows numbers that these tools refuse, and `attestation_canonical_hash` refuses a `null` body.
+
+### Fixed: checks that passed what they had not checked
+
+- `tutor_card_subject_check` reported `covered: true` when a listed subject matched only part of the query. It now returns `covered: false` with the reason `partial` and the unmatched words, or `possible exclusion` when the query shares a word with an excluded topic. Plural forms of excluded topics match, accents and other marks are kept, and "C", "C++" and "C#" are different subjects.
+- `defensetech_audit_event_check_invariants` returned `ok: true` for an empty event. `ok` is now `null` when no check applied, `not_evaluated` lists what was skipped and why, and a misspelled incident `kind` is an error. Checks that do not apply moved from `passed` to `not_evaluated`. A missed 72-hour deadline is stated in seconds.
+- `defensetech_summarize_cmmc_evidence_bundle` passed empty bundles and unknown outcomes. Those checks are now `null` with a reason, and unknown outcomes and clauses are listed.
+- `defensetech_check_cui_distribution_statement` accepted any text. The letter must be A to F and `applied_at` an ISO date or date-time.
+- `defensetech_incident_classify_event_type` picked the first of several equal matches. `best_match` is now `null` on a tie, and "EAR", "CUI" and plural words count.
+- `attestation_inspect` set `valid_envelope: true` on any envelope with all fields. It now checks each field and lists `problems`.
+- `attestation_verify` accepted small-order public keys, which can sign any message, and ignored characters that are not base64. It now follows RFC 8032 and rejects both.
+- `disclosure_verify_artifact_hash` hashed nothing when the input was not base64, and ignored one of two inputs. Both are now errors.
+- Date-times in documents checked against a published schema must be RFC 3339. A space instead of `T`, and offsets such as `+05`, used to pass.
+- `incident_index_fetch` sorted dates as text. It now sorts by time.
+
+### Fixed: command line
+
+- `validate` skipped a file whose version field was misspelled, such as `aeoVersion`. It now fails and names the field. Files that are not Suite documents are still skipped, and the summary says that they were not checked.
+- New `validate --strict` fails when any file is skipped.
+- `node <package folder>` and `node dist/server` exited with code 0 without starting.
+
+### Fixed: limits and inputs
+
+- Every validator stops at 100 issues and shortens long keys and messages. One 200,000-character key used to be repeated in the error.
+- `aeo_fetch`, `aeo_inspect`, `aeo_get_claim` and `incident_index_fetch` refuse an origin with credentials, a path, a query or a fragment.
+- `*_well_known_url` tools refuse a blank ID or one with control or invisible characters.
+- `audit_event_compose` refuses a timestamp that is not a date-time with an offset.
+- `audit_events_query` and `audit_chain_verify_live` now carry the network hint, and `first_break_at` is shown in restricted results.
+
 ## [0.14.0] - 2026-12-31
 
 ### Fixed: the command did not start on Linux or macOS

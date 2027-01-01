@@ -4,16 +4,14 @@
 import { markRemote } from "./remote-result.js";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import net from "node:net";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from "undici";
 
 const ACCEPT_HEADER = "application/aeo+json, application/json";
-
-export function stripTrailingSlashes(s: string): string {
-  let end = s.length;
-  while (end > 0 && s.charCodeAt(end - 1) === 47) end -= 1;
-  return end === s.length ? s : s.slice(0, end);
-}
 
 /**
  * SSRF guard for every fetchJson() call across all 20 url/origin-accepting
@@ -487,23 +485,80 @@ export function canonicalJson(value: unknown): string {
   return "null";
 }
 
+const UNSAFE_INTEGER = "integer exceeds the safe range (2^53 - 1); send it as a string";
+const OUT_OF_RANGE = "number is too large or too small for a JSON double; send it as a string";
+
+/** Number literals in JSON text, as written. Strings are skipped, so digits inside one do not count. */
+function* numberTokens(json: string): Generator<string> {
+  for (let i = 0; i < json.length; i++) {
+    if (json[i] === '"') {
+      for (i++; i < json.length && json[i] !== '"'; i++) if (json[i] === "\\") i++;
+    } else if (/[-\d]/.test(json[i]!)) {
+      const start = i;
+      while (/[-+.\deE]/.test(json[i + 1] ?? "")) i++;
+      yield json.slice(start, i + 1);
+    }
+  }
+}
+
 /**
- * Reason an already-parsed value cannot be hashed faithfully, or null. Integers
- * beyond 2^53 lose digits when JSON is parsed, so two different documents could
- * share one hash.
+ * Reason a value cannot be hashed or compared faithfully, or null. Integers
+ * beyond 2^53 lose digits when JSON is parsed, and a number too large for a
+ * double becomes Infinity, so two different documents could share one hash.
+ * Pass the raw text where there is one: it also shows a number that parsing
+ * turned into a harmless-looking 0 or 1.
  */
-export function unsafeNumberReason(value: unknown): string | null {
+export function unsafeNumberReason(value: unknown, rawText?: string): string | null {
+  for (const token of rawText === undefined ? [] : numberTokens(rawText)) {
+    const number = Number(token);
+    const [mantissa = ""] = token.split(/e/i);
+    if (!Number.isFinite(number) || (number === 0 && /[1-9]/.test(mantissa))) return OUT_OF_RANGE;
+    if (Number.isInteger(number) && mantissa === token && /[1-9]/.test(mantissa.split(".")[1] ?? "")) {
+      return "number has more digits than a JSON double holds; send it as a string";
+    }
+  }
   const pending: unknown[] = [value];
   while (pending.length) {
     const item = pending.pop();
-    if (typeof item === "number" && Number.isInteger(item) && !Number.isSafeInteger(item)) {
-      return "integer exceeds the safe range (2^53 - 1); send it as a string";
-    }
+    if (typeof item === "number" && !Number.isFinite(item)) return OUT_OF_RANGE;
+    if (typeof item === "number" && Number.isInteger(item) && !Number.isSafeInteger(item)) return UNSAFE_INTEGER;
     if (typeof item === "object" && item !== null) {
       for (const child of Object.values(item)) pending.push(child);
     }
   }
   return null;
+}
+
+/**
+ * Whether Node was started on this module. `arg` is argv[1]: a file, a link that
+ * npm made, a path without its extension, or a package folder.
+ */
+export function isEntryPoint(arg: string | undefined, moduleUrl: string): boolean {
+  if (!arg) return false;
+  try {
+    return realpathSync(createRequire(moduleUrl).resolve(resolve(arg))) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Drops an English plural ending. The result is a key, not a word: compare it
+ * only with another key ("theory" and "theories" both give "theori").
+ */
+export function pluralKey(word: string): string {
+  let key = word;
+  if (key.length > 3 && !/(?:ss|us|is)$/.test(key)) key = key.replace(/(?<=ss|x|ch|sh)es$|s$/, "");
+  return key.length > 4 ? key.replace(/e$/, "").replace(/y$/, "i") : key;
+}
+
+/** Bytes of standard base64 (line breaks and missing padding allowed), or null when the text is anything else. */
+export function decodeBase64(text: string): Buffer | null {
+  const compact = text.replace(/[\r\n]/g, "");
+  const bytes = Buffer.from(compact, "base64");
+  // Buffer.from skips what it cannot read, so compare with its own encoding.
+  const canonical = bytes.toString("base64");
+  return compact === canonical || compact === canonical.replaceAll("=", "") ? bytes : null;
 }
 
 /** Milliseconds for an ISO date-time with an explicit offset, or null. */
@@ -529,8 +584,41 @@ export function parseInstant(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
+/** Milliseconds for a date-time with an offset, or for an ISO date (2026-01-31) at midnight UTC, or null. */
+export function parseDateOrInstant(value: unknown): number | null {
+  return typeof value === "string" ? parseInstant(value) ?? parseInstant(value + "T00:00:00Z") : null;
+}
+
+/** Letters and digits only, for spotting a different case or separator. */
+export const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Whether `a` becomes `b` with at most `max` single-character edits. */
+export function withinEdits(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length]! <= max;
+}
+
+/** An ID for a well-known path, percent-encoded. A blank or invisible ID would name a file nobody can publish. */
+export function pathId(id: string): string {
+  if (!id.trim() || /\p{C}/u.test(id)) throw new TypeError("ID must not be blank or contain control or invisible characters");
+  return encodeURIComponent(id);
+}
+
+/** Origin to fetch a well-known file from. Plain HTTP is left to the destination check in fetchJson. */
+export function fetchOrigin(origin: string): string {
+  return wellKnownOrigin(origin, ["https:", "http:"]);
+}
+
 /** Origin for a well-known URL: HTTPS scheme, host and port only. */
-export function wellKnownOrigin(origin: string): string {
+export function wellKnownOrigin(origin: string, protocols = ["https:"]): string {
   let parsed: URL;
   try {
     parsed = new URL(origin);
@@ -538,10 +626,10 @@ export function wellKnownOrigin(origin: string): string {
     throw new TypeError("origin must be an absolute HTTPS origin URL");
   }
   if (
-    parsed.protocol !== "https:" || parsed.username || parsed.password ||
-    /[^/]/.test(parsed.pathname) || parsed.search || parsed.hash
+    !protocols.includes(parsed.protocol) || parsed.username || parsed.password ||
+    /[^/]/.test(parsed.pathname) || /[?#]/.test(origin)
   ) {
-    throw new TypeError("origin must be an HTTPS origin without credentials, path, query, or fragment");
+    throw new TypeError(`origin must be an ${protocols.includes("http:") ? "HTTP or HTTPS" : "HTTPS"} origin without credentials, path, query, or fragment`);
   }
   return parsed.origin;
 }

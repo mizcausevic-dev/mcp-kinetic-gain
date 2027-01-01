@@ -29,13 +29,14 @@ const ERROR_CODES = new Set([
   "coppa_violation", "missing_input", "disclosure_invalid",
 ]);
 const CLASSIFICATIONS = new Set(["primary", "included", "excluded", "unknown"]);
+const SUBJECT_REASONS = new Set(["partial", "possible exclusion"]);
 
 function project(data: unknown, tool: string): Record<string, unknown> {
   if (Array.isArray(data)) return { count: data.length };
   if (!data || typeof data !== "object") return {};
   const fields = data as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const key of ["ok", "valid", "valid_envelope", "verified", "matches", "count", "checked",
+  for (const key of ["ok", "valid", "valid_envelope", "verified", "matches", "count", "checked", "first_break_at",
     "allowed", "covered", "has_signature"]) {
     const value = fields[key];
     if (typeof value === "boolean" || Number.isSafeInteger(value)) out[key] = value;
@@ -43,6 +44,7 @@ function project(data: unknown, tool: string): Record<string, unknown> {
   if (typeof fields.error === "string" && ERROR_CODES.has(fields.error)) out.error = fields.error;
   if (tool === "tutor_card_subject_check" && CLASSIFICATIONS.has(String(fields.classification))) {
     out.classification = fields.classification;
+    if (SUBJECT_REASONS.has(String(fields.reason))) out.reason = fields.reason;
   }
   if (tool === "audit_event_emit" && fields.ok === true) {
     const event = fields.event as Record<string, unknown> | undefined;

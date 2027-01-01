@@ -58,8 +58,6 @@
  *
  * Drop into Claude Desktop / Cursor / any MCP-compatible client via stdio.
  */
-import { realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -70,6 +68,7 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 
+import { isEntryPoint } from "./common.js";
 import { withinInputBudget } from "./input-budget.js";
 import { callContext, remoteResult, remoteFailure } from "./remote-result.js";
 import { toolDescriptors } from "./tools.js";
@@ -397,23 +396,9 @@ async function main(): Promise<void> {
   );
 }
 
-// Robust entry-point check that works on Windows + Unix. The previous
-// `file://${argv[1]}` string comparison failed on Windows because Node emits
-// `file:///C:/...` (three slashes) for absolute Windows paths.
-// npm links the command on Linux and macOS, so argv[1] is the link while
-// import.meta.url is the real file. Resolve the link before comparing, or the
-// installed command exits 0 without starting.
-const isEntryPoint = (() => {
-  const arg = process.argv[1];
-  if (!arg) return false;
-  try {
-    return pathToFileURL(realpathSync(arg)).href === import.meta.url;
-  } catch {
-    return false;
-  }
-})();
-
-if (isEntryPoint) {
+// npm links the command on Linux and macOS, and Node also accepts a folder or a
+// path without its extension. Comparing argv[1] as text would exit 0 without starting.
+if (isEntryPoint(process.argv[1], import.meta.url)) {
   // Dispatch CLI subcommands (validate, --help, --version) before falling
   // through to MCP stdio server mode. Keeps the no-arg invocation behavior
   // identical to pre-0.5.1 for existing Claude Desktop / Cursor configs.
