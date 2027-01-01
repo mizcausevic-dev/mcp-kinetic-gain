@@ -61,7 +61,7 @@ This is the agent-facing companion to [kinetic-gain-visualizer](https://github.c
 - `incident_remediation_plan` - Map each affected URI in an Incident Card...
 - `attestation_canonical_hash` - Compute the SHA-256 canonical-JSON hash of an arbitrary...
 - `attestation_verify` - Verify an ed25519 Attestation envelope against a body...
-- `attestation_inspect` - Pretty-print an Attestation envelope with structural...
+- `attestation_inspect` - Pretty-print an Attestation envelope with a shape check...
 - `audit_event_compose` - Build a ready-to-POST audit-stream-py GovernanceEvent...
 - `audit_chain_verify` - Walk an array of GovernanceEvents top-to-bottom...
 - `audit_event_inspect` - Pretty-print one GovernanceEvent with structural...
@@ -84,7 +84,7 @@ This is the agent-facing companion to [kinetic-gain-visualizer](https://github.c
 - `claims_card_chain` - Link a new AI Claims Decision Card to its predecessor...
 <!-- END TOOL CATALOG -->
 
-Specs **with a well-known URL convention** (AEO, Agent Cards, Tool Cards) get fetch tools. Specs **without** one (Prompt Provenance, AI Evidence - these usually travel inline with answers or in repos, not at fixed paths) get parse tools that take a `document_json` string.
+Fetch tools exist for AEO, AI Tutor Cards, Classroom AI AUP, Clinical AI Cards, AI Incident Cards (plus the incident index) and AI Procurement Decision Cards. Agent Cards and MCP Tool Cards have no fetch tool: pass a `url` to their inspect tools. Prompt Provenance, AI Evidence and Student AI Disclosure documents are passed as a `document_json` string, and Claims Cards as a parsed object.
 
 ## Network and data boundaries
 
@@ -93,6 +93,17 @@ Specs **with a well-known URL convention** (AEO, Agent Cards, Tool Cards) get fe
 **Every version before 0.14.0 exits without starting on Linux and macOS** when run through `npx` or a global install, because npm starts the command through a link. Use 0.14.0 or later there.
 
 Checks are stricter, so some documents and inputs that used to pass now fail. The [changelog](CHANGELOG.md) lists each change. A tool that returns `error` for invalid input now also sets `isError: true`.
+
+### What changed in 0.14.1
+
+Some checks returned a pass or a fail when they could not tell. They now return `null` with a reason:
+
+- `audit_chain_verify`, `audit_event_inspect`, `attestation_verify` and `suite_doc_drift`, when a document holds a number that JSON parsing has already changed (a whole number above 2^53 - 1, or a number too large for a double). Tools that only compute a hash return an error instead. RFC 8785 allows such numbers, so these tools do not cover every RFC 8785 document. Send large numbers as strings. A number too small for a double is already 0 when a tool receives a parsed object, so only `decision_card_signature_check`, which reads the text, can report it.
+- `defensetech_audit_event_check_invariants` and `defensetech_summarize_cmmc_evidence_bundle`, when a check does not apply or meets a value it does not know.
+
+Test for `true`, not for the absence of `false`. `tutor_card_subject_check` returns `covered: true` only when listed terms account for every significant word of the query.
+
+AEO, Prompt Provenance, Agent Card, AI Evidence and AI Incident Card checks follow the published schemas. Date-times must be RFC 3339. A `uri` field accepts any absolute URI, including `javascript:` and `data:`, and must be ASCII with other characters percent-encoded. Check the scheme yourself before you open or render a link from a document.
 
 ### Restricted results since 0.13.0
 
@@ -124,13 +135,13 @@ The DefenseTech 72-hour clock uses the time an incident was **discovered**, not 
 Use the exact version below. Update clients to handle restricted and omitted results. Remove any caller-supplied audit source.
 
 ```bash
-npm install -g mcp-kinetic-gain@0.14.0
+npm install -g mcp-kinetic-gain@0.14.1
 ```
 
 Or run without installing via `npx`:
 
 ```bash
-npx mcp-kinetic-gain@0.14.0
+npx mcp-kinetic-gain@0.14.1
 ```
 
 For a controlled deployment, pin a reviewed package version in the client config (`mcp-kinetic-gain@<version>`) and upgrade deliberately.
@@ -144,7 +155,7 @@ Add to your `claude_desktop_config.json` (macOS: `~/Library/Application Support/
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.14.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.14.1"]
     }
   }
 }
@@ -163,7 +174,7 @@ Tools that fetch a remote document, such as `aeo_inspect`, return a restricted s
   "mcpServers": {
     "kinetic-gain-read": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.14.0"],
+      "args": ["-y", "mcp-kinetic-gain@0.14.1"],
       "env": { "MCP_ALLOW_REMOTE_DATA": "true" }
     }
   }
@@ -178,20 +189,20 @@ The same binary doubles as a Suite JSON validator outside any MCP host. Useful i
 
 ```bash
 # Validate a single document
-npx mcp-kinetic-gain@0.14.0 validate path/to/ai-entity.json
+npx mcp-kinetic-gain@0.14.1 validate path/to/ai-entity.json
 
 # Validate a tree of well-known files
-npx mcp-kinetic-gain@0.14.0 validate ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.14.1 validate ".well-known/**/*.json"
 
 # Multiple paths or globs
-npx mcp-kinetic-gain@0.14.0 validate cards/clinical-*.json cards/incident-*.json
+npx mcp-kinetic-gain@0.14.1 validate cards/clinical-*.json cards/incident-*.json
 
 # Fail when a file is not a Suite document
-npx mcp-kinetic-gain@0.14.0 validate --strict ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.14.1 validate --strict ".well-known/**/*.json"
 
 # Other commands
-npx mcp-kinetic-gain@0.14.0 --version
-npx mcp-kinetic-gain@0.14.0 --help
+npx mcp-kinetic-gain@0.14.1 --version
+npx mcp-kinetic-gain@0.14.1 --help
 ```
 
 The CLI auto-detects which Suite spec each file belongs to via its top-level version field (`aeo_version`, `clinical_ai_card_version`, `aup_version`, etc.) and checks it with the same validators the MCP tools use. AEO, Prompt Provenance, Agent Card, AI Evidence and AI Incident Card files are checked against the published JSON Schema. The other seven specs get a partial check (required fields and selected rules only), and a passing file is marked `(partial check)`. Output is GitHub-Actions-aware: when `GITHUB_ACTIONS=true`, failures emit `::error::` workflow commands so they surface as PR annotations.
