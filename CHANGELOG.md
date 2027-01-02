@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
+### Added
+
+- The server answers the MCP 2026-07-28 protocol. Clients that open with the older `initialize` handshake work as before.
+
+### Changed
+
+- The server uses version 2 of the official MCP TypeScript SDK (`@modelcontextprotocol/server`) in place of `@modelcontextprotocol/sdk`. Tools, arguments and results are the same.
+- Closing standard input drops the replies to tool calls that are still running. An audit event already sent by `audit_event_emit` may still be recorded, so check before you send it again. A script that pipes requests in must keep standard input open until it has read the replies.
+- Malformed `tools/call` or `initialize` parameters return error `-32602` instead of `-32603`. A `tools/call` that asks for a task runs as a normal call instead of failing.
+
 ## [0.16.0] - 2027-01-01
 
 ### Added

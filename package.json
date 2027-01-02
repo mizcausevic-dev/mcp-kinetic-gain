@@ -1,6 +1,6 @@
 {
   "name": "mcp-kinetic-gain",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "mcpName": "io.github.mizcausevic-dev/mcp-kinetic-gain",
   "description": "MCP server and CLI for all twelve Kinetic Gain Protocol Suite specs + DefenseTech 6-pack semantics (8 tools). One MCP client config, 75 tools (47 spec + 16 implementation-preview + 8 DefenseTech + 4 AI Claims Decision Card): AEO Protocol, Prompt Provenance, Agent Cards, AI Evidence Format, MCP Tool Cards, AI Tutor Cards, Student AI Disclosure, Classroom AI AUP, Clinical AI Disclosure, AI Incident Card, AI Procurement Decision Card, AI Claims Decision Card + ed25519 attestation verification, hash-chained audit-stream events, cross-spec drift detection, Decision Intelligence preview, and DefenseTech policy/invariant tooling. CLI mode checks Suite JSON files: five specs against their published JSON Schemas, seven with partial checks.",
   "type": "module",
@@ -54,7 +54,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@noble/ed25519": "^2.3.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
@@ -63,6 +63,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0",
     "vitest": "^4.1.10"
