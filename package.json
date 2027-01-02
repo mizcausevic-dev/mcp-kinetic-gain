@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
-    "@noble/ed25519": "^2.3.0",
+    "@noble/ed25519": "^3.3.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "tinyglobby": "^0.2.17",
