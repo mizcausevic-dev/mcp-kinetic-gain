@@ -83,6 +83,7 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+          node scripts/verify-schema-stdio.mjs
 
       - name: Generate CycloneDX SBOM
         run: |

@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
+### Added
+
+- `MCP_TOOLSETS` limits the server to the toolsets you name, for example `aeo,agent_card`. Tools outside the list are not listed and cannot be called. Nothing changes if you do not set it: all 75 tools stay available.
+- The server now sends instructions when a client connects. Clients that load tool definitions on demand can use them to decide when to look for these tools.
+
+### Changed
+
+- The startup line on stderr says how many tools are offered, for example `8 of 75 tools`.
+
 ## [0.15.0] - 2026-12-31
 
 ### What callers must change

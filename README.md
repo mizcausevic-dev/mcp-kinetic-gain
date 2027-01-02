@@ -135,13 +135,13 @@ The DefenseTech 72-hour clock uses the time an incident was **discovered**, not 
 Use the exact version below. Update clients to handle restricted and omitted results. Remove any caller-supplied audit source.
 
 ```bash
-npm install -g mcp-kinetic-gain@0.15.0
+npm install -g mcp-kinetic-gain@0.16.0
 ```
 
 Or run without installing via `npx`:
 
 ```bash
-npx mcp-kinetic-gain@0.15.0
+npx mcp-kinetic-gain@0.16.0
 ```
 
 For a controlled deployment, pin a reviewed package version in the client config (`mcp-kinetic-gain@<version>`) and upgrade deliberately.
@@ -155,13 +155,13 @@ Add to your `claude_desktop_config.json` (macOS: `~/Library/Application Support/
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.15.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.16.0"]
     }
   }
 }
 ```
 
-Restart Claude. All 75 tools appear in the tools panel. Try this, which works with the default settings because it makes no network request:
+Restart Claude. All 75 tools appear in the tools panel, unless you [offer fewer](#offer-fewer-tools). Try this, which works with the default settings because it makes no network request:
 
 > *"Use aeo_well_known_url on https://mizcausevic-dev.github.io, then use ai_evidence_verify_hash to check the content_hash of this evidence object against my candidate text."*
 
@@ -174,7 +174,7 @@ Tools that fetch a remote document, such as `aeo_inspect`, return a restricted s
   "mcpServers": {
     "kinetic-gain-read": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.15.0"],
+      "args": ["-y", "mcp-kinetic-gain@0.16.0"],
       "env": { "MCP_ALLOW_REMOTE_DATA": "true" }
     }
   }
@@ -183,26 +183,57 @@ Tools that fetch a remote document, such as `aeo_inspect`, return a restricted s
 
 > *"Use aeo_inspect on https://mizcausevic-dev.github.io to summarize the entity declaration."*
 
+### Offer fewer tools
+
+By default the server offers all 75 tools, whose definitions take 51,645 characters. By default Claude Code [loads definitions only when it needs them](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search), so most people can leave this alone there. Other clients may load every definition up front, and VS Code can [refuse a request with more than 128 tools](https://code.visualstudio.com/docs/copilot/agents/agent-tools), counted over all your servers.
+
+Set `MCP_TOOLSETS` to the toolsets you use. This offers 8 tools, in 4,534 characters:
+
+```json
+{
+  "mcpServers": {
+    "kinetic-gain": {
+      "command": "npx",
+      "args": ["-y", "mcp-kinetic-gain@0.16.0"],
+      "env": { "MCP_TOOLSETS": "aeo,agent_card" }
+    }
+  }
+}
+```
+
+A toolset name is the start of its tools' names. With a list set, the server refuses calls to any other tool. An unknown name, or a list with no names such as `","`, stops the server at startup with the valid names. Unset, empty or `all` offers every tool. Versions before 0.16.0 ignore this setting and offer every tool.
+
+| Toolset | Tools | Toolset | Tools |
+|---|---|---|---|
+| `aeo` | 4 | `clinical_ai` | 4 |
+| `prompt_provenance` | 3 | `incident` | 7 |
+| `agent_card` | 4 | `decision_card` | 7 |
+| `ai_evidence` | 3 | `claims_card` | 4 |
+| `tool_card` | 4 | `attestation` | 3 |
+| `tutor_card` | 6 | `audit` | 6 |
+| `disclosure` | 5 | `suite_doc` | 2 |
+| `aup` | 5 | `defensetech` | 8 |
+
 ## CLI mode (v0.5.1+)
 
 The same binary doubles as a Suite JSON validator outside any MCP host. Useful in CI, pre-commit hooks, or local sanity-checks.
 
 ```bash
 # Validate a single document
-npx mcp-kinetic-gain@0.15.0 validate path/to/ai-entity.json
+npx mcp-kinetic-gain@0.16.0 validate path/to/ai-entity.json
 
 # Validate a tree of well-known files
-npx mcp-kinetic-gain@0.15.0 validate ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.16.0 validate ".well-known/**/*.json"
 
 # Multiple paths or globs
-npx mcp-kinetic-gain@0.15.0 validate cards/clinical-*.json cards/incident-*.json
+npx mcp-kinetic-gain@0.16.0 validate cards/clinical-*.json cards/incident-*.json
 
 # Fail when a file is not a Suite document
-npx mcp-kinetic-gain@0.15.0 validate --strict ".well-known/**/*.json"
+npx mcp-kinetic-gain@0.16.0 validate --strict ".well-known/**/*.json"
 
 # Other commands
-npx mcp-kinetic-gain@0.15.0 --version
-npx mcp-kinetic-gain@0.15.0 --help
+npx mcp-kinetic-gain@0.16.0 --version
+npx mcp-kinetic-gain@0.16.0 --help
 ```
 
 The CLI auto-detects which Suite spec each file belongs to via its top-level version field (`aeo_version`, `clinical_ai_card_version`, `aup_version`, etc.) and checks it with the same validators the MCP tools use. AEO, Prompt Provenance, Agent Card, AI Evidence and AI Incident Card files are checked against the published JSON Schema. The other seven specs get a partial check (required fields and selected rules only), and a passing file is marked `(partial check)`. Output is GitHub-Actions-aware: when `GITHUB_ACTIONS=true`, failures emit `::error::` workflow commands so they surface as PR annotations.
@@ -230,7 +261,7 @@ Running `mcp-kinetic-gain` with **no arguments** still launches the stdio MCP se
 ```mermaid
 flowchart LR
     client["MCP client<br/>(Claude Desktop, Cursor, any MCP client)"]
-    server["server.ts<br/>ListTools returns toolDescriptors<br/>CallTool dispatches by tool name"]
+    server["server.ts<br/>ListTools returns toolDescriptors,<br/>or the part MCP_TOOLSETS selects<br/>CallTool dispatches by tool name"]
     client -- "JSON-RPC over stdio" --> server
     server --> registry
 
@@ -255,6 +286,7 @@ src/
 ├── server.ts              # MCP entrypoint and handler dispatch
 ├── cli.ts                 # JSON validation CLI
 ├── tools.ts               # 75 tool descriptors (JSON Schema inputs)
+├── toolsets.ts            # MCP_TOOLSETS: which tools are offered
 ├── published-schemas.ts   # Generated copy of the 5 public JSON Schemas
 ├── schemas.ts             # Validators for the 12 specs (5 full, 7 partial)
 ├── common.ts              # guarded fetch and canonical hashes
