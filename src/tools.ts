@@ -10,7 +10,7 @@
  * verification, cross-spec drift) and the DefenseTech runtime/invariant checkers.
  *
  * The authoritative count is always toolDescriptors.length - the ListTools
- * handler returns this array verbatim (see server.ts). A hand-maintained
+ * handler returns this array, or the part MCP_TOOLSETS selects (see server.ts). A hand-maintained
  * per-spec tally used to live here and drifted (60 -> 71); it is intentionally
  * gone. The @tool-count sentinel above is the single lock that keeps the prose
  * honest against the array.

@@ -14,6 +14,7 @@
  * With no subcommand, falls through to MCP stdio server mode.
  */
 import { squash, withinEdits } from "./common.js";
+import { TOOLSETS } from "./toolsets.js";
 import { readFile } from "node:fs/promises";
 import { glob } from "tinyglobby";
 import type { ZodTypeAny } from "zod";
@@ -211,6 +212,11 @@ USAGE
                                          Also fail when a file is not a Suite document
   mcp-kinetic-gain --help                Print this message
   mcp-kinetic-gain --version             Print the package version
+
+SERVER SETTING
+  MCP_TOOLSETS   Environment variable with the toolsets to offer, for example
+                 "aeo,agent_card". Unset, empty or "all" offers every tool.
+                 Toolsets: ${TOOLSETS.join(", ")}
 
 EXAMPLES
   mcp-kinetic-gain validate .well-known/ai-entity.json

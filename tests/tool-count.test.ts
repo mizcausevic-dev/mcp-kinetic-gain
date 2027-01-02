@@ -1,7 +1,7 @@
 /**
  * Tool-count drift guard.
  *
- * The ListTools handler returns `toolDescriptors` verbatim, so that array is
+ * The ListTools handler returns `toolDescriptors`, or the part MCP_TOOLSETS selects, so that array is
  * the single source of truth for "how many tools does this server expose".
  * Prose elsewhere (header doc-comments, the startup banner, the npm/README
  * description) has historically drifted away from it - e.g. headers said
@@ -61,7 +61,7 @@ describe("tool-count drift guard", () => {
     const server = read("src/server.ts");
     // Banner must interpolate the array length...
     expect(server).toMatch(
-      /listening on stdio \(\$\{toolDescriptors\.length\} tools/,
+      /listening on stdio \(\$\{tools\.length\} of \$\{toolDescriptors\.length\} tools/,
     );
     // ...and must never hardcode a numeric count there.
     expect(server).not.toMatch(/listening on stdio \(\d+ tools/);

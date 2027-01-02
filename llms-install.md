@@ -6,7 +6,7 @@ Check `npm view mcp-kinetic-gain version` against this repository's
 `package.json` before relying on a source change; npm may still serve an older
 version.
 
-Use 0.15.0. Check `isError`, `omitted` and `restricted` before reading `data`. Remote text is withheld by default. Only an operator can enable bounded external data with `MCP_ALLOW_REMOTE_DATA=true` in a separate read-only process. Leave `AUDIT_STREAM_ALLOW_EMIT` unset for read-only use. Writes force restricted output. Omit `source` on events and require client approval for each write.
+Use 0.16.0. Check `isError`, `omitted` and `restricted` before reading `data`. Remote text is withheld by default. Only an operator can enable bounded external data with `MCP_ALLOW_REMOTE_DATA=true` in a separate read-only process. Leave `AUDIT_STREAM_ALLOW_EMIT` unset for read-only use. Writes force restricted output. Omit `source` on events and require client approval for each write.
 
 ## Add the server
 
@@ -18,13 +18,19 @@ MCP settings, Cursor, etc.):
   "mcpServers": {
     "kinetic-gain": {
       "command": "npx",
-      "args": ["-y", "mcp-kinetic-gain@0.15.0"]
+      "args": ["-y", "mcp-kinetic-gain@0.16.0"]
     }
   }
 }
 ```
 
 That's the entire installation. Restart the client; 75 tools appear.
+
+## Optional: offer fewer tools
+
+Set the environment variable `MCP_TOOLSETS` to a comma-separated list, for
+example `aeo,agent_card`, when the client loads every tool definition up front.
+The README lists the toolset names. An unknown name stops the server at startup.
 
 ## Optional: live audit-stream tools
 
